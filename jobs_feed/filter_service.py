@@ -1,0 +1,167 @@
+"""Процесс-фильтр стоп-слов (2026-12-24, польз.: «фильтр как отдельный сервис-скрипт в контейнере»;
+выбран вариант «второй процесс в том же контейнере»).
+
+- Основной процесс (почта) кладёт новые вакансии в БД с alert_state = 'new'.
+- Фильтр (`python -m jobs_feed filter`) ищет стоп-слова в названии, компании, месте и тексте
+  карточки и переводит вакансию в pending (уйдёт в чат) или skipped «стоп-слово: …».
+- Основной процесс шлёт только pending. Если фильтр не работает, вакансии ждут в базе, а не уходят
+  без проверки.
+- Список слов - файл STOP_WORDS_FILE; фильтр перечитывает его при изменении, без перезапуска.
+- Основной процесс будит фильтр сигналом SIGUSR1 сразу после разбора почты; без сигнала фильтр
+  смотрит очередь раз в FILTER_INTERVAL с.
+- FilterProcess в основном процессе запускает фильтр и перезапускает через 10 с, если тот упал.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Sequence
+from typing import Protocol
+
+from .filters import StopWords, load_stop_words
+from .postgres_store import FilterItem
+
+log = logging.getLogger("jobs_feed.filter")
+
+NOTE_STOP_WORD = "стоп-слово"
+
+
+class FilterStore(Protocol):
+    def filter_queue(self, limit: int = 500) -> list[FilterItem]: ...
+
+    def mark_alerts(self, vacancy_ids: Sequence[int], state: str, note: str | None = None, *, from_state: str = "pending") -> int: ...
+
+
+def _mtime(path: str) -> float | None:
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+class FilterService:
+    def __init__(self, store: FilterStore, path: str | None, *, mtime: Callable[[str], float | None] = _mtime) -> None:
+        self.store = store
+        self.path = path
+        self._mtime = mtime
+        self._loaded_mtime: float | None = None
+        self._words: StopWords | None = None
+
+    def words(self) -> StopWords:
+        """Список слов; файл перечитывается, если изменился (или появился/пропал)."""
+        current = self._mtime(self.path) if self.path else None
+        if self._words is None or current != self._loaded_mtime:
+            words = load_stop_words(self.path)
+            self._words = StopWords(words)
+            self._loaded_mtime = current
+            log.info("стоп-слов: %d (%s)", len(self._words), self.path or "фильтр выключен")
+        return self._words
+
+    def run_once(self) -> tuple[int, int]:
+        """Один проход по очереди 'new': (пропущено в чат, отсеяно)."""
+        words = self.words()
+        passed: list[int] = []
+        excluded: dict[str, list[int]] = {}
+        for item in self.store.filter_queue():
+            word = words.match(item.title, item.card_text or item.company, item.location) if words else None
+            if word:
+                excluded.setdefault(word, []).append(item.id)
+            else:
+                passed.append(item.id)
+        dropped = 0
+        for word, ids in excluded.items():
+            dropped += self.store.mark_alerts(ids, "skipped", f"{NOTE_STOP_WORD}: {word}", from_state="new")
+        sent = self.store.mark_alerts(passed, "pending", from_state="new") if passed else 0
+        if sent or dropped:
+            log.info("фильтр: в чат %d, отсеяно %d%s", sent, dropped,
+                     " (" + ", ".join(f"{w} {len(i)}" for w, i in excluded.items()) + ")" if excluded else "")
+        return sent, dropped
+
+
+def serve(service: FilterService, interval: float, stop: threading.Event, wake: threading.Event) -> None:
+    """Цикл процесса-фильтра: проход, потом ждём сигнала (wake) или interval секунд."""
+    while not stop.is_set():
+        try:
+            service.run_once()
+        except Exception as exc:  # noqa: BLE001 - БД моргнула: следующий проход через interval
+            log.error("проход фильтра не удался: %s: %s", type(exc).__name__, exc)
+        wake.wait(interval)
+        wake.clear()
+
+
+class FilterProcess:
+    """Второй процесс контейнера: запуск, перезапуск при падении, «пинок» SIGUSR1, остановка."""
+
+    RESTART_DELAY = 10.0
+    # Сразу после запуска дочерний процесс ещё импортирует модули, обработчика SIGUSR1 нет -
+    # сигнал по умолчанию убил бы его. Первые секунды не будим (он и так сделает проход при старте).
+    KICK_AFTER = 5.0
+    DOWN_UNHEALTHY_AFTER = 60.0
+
+    def __init__(self, argv: list[str], *, popen: Callable[..., subprocess.Popen] = subprocess.Popen) -> None:
+        self.argv = argv
+        self._popen = popen
+        self._stop = threading.Event()
+        self._proc: subprocess.Popen | None = None
+        self._started_at: float | None = None
+        self._down_since: float | None = time.time()
+        self.restarts = 0
+        self._thread = threading.Thread(target=self._loop, name="filter-supervisor", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._proc = self._popen(self.argv)
+            except OSError as exc:
+                log.error("процесс-фильтр не запустился: %s", exc)
+                self._stop.wait(self.RESTART_DELAY)
+                continue
+            self._started_at = time.time()
+            self._down_since = None
+            code = self._proc.wait()
+            self._down_since = time.time()
+            if self._stop.is_set():
+                break
+            self.restarts += 1
+            log.warning("процесс-фильтр завершился (код %s), перезапуск через %.0f с", code, self.RESTART_DELAY)
+            self._stop.wait(self.RESTART_DELAY)
+
+    def kick(self) -> None:
+        proc, started = self._proc, self._started_at
+        if proc is None or proc.poll() is not None or started is None or time.time() - started < self.KICK_AFTER:
+            return
+        try:
+            proc.send_signal(signal.SIGUSR1)
+        except OSError:
+            pass
+
+    def status(self) -> dict[str, object]:
+        proc = self._proc
+        up = proc is not None and proc.poll() is None
+        down_for = 0.0 if up or self._down_since is None else time.time() - self._down_since
+        return {
+            "up": up,
+            "pid": proc.pid if up and proc is not None else None,
+            "restarts": self.restarts,
+            "healthy": up or down_for <= self.DOWN_UNHEALTHY_AFTER,
+        }
+
+    def stop(self) -> None:
+        self._stop.set()
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
