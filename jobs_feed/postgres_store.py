@@ -137,6 +137,14 @@ def _vacancy_from_row(row: Sequence[object]) -> StoredVacancy:
     )
 
 
+def schema_statements() -> list[str]:
+    """Команды schema.sql. 2026-12-24: строки-комментарии «--» убираются ДО деления по «;» - точка с запятой
+    в комментарии резала команду, и схема на чистой базе не создавалась (выкатка 1.2.0)."""
+    text = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("--")]
+    return [statement.strip() for statement in "\n".join(lines).split(";") if statement.strip()]
+
+
 class PostgresStore:
     def __init__(self, connect: Callable[[], _Connection]) -> None:
         self._connect = connect
@@ -148,12 +156,9 @@ class PostgresStore:
         return cls(lambda: psycopg.connect(dsn))
 
     def initialize_schema(self) -> None:
-        schema_path = Path(__file__).with_name("schema.sql")
-        statements = schema_path.read_text(encoding="utf-8").split(";")
         with self._connect() as connection:
-            for statement in statements:
-                if statement.strip():
-                    connection.execute(statement)
+            for statement in schema_statements():
+                connection.execute(statement)
         self.grant_readonly_role()
 
     def grant_readonly_role(self) -> bool:

@@ -1356,5 +1356,166 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(self.store.state["weekly_vacancy_report_slot"], datetime(2026, 12, 27, 10, 0, tzinfo=self.tz).isoformat())
 
 
+AVITO_CHAT_HTML = """
+<table class="container"><tr><td><div class="padding block">
+  <p class="intro">Объявление <a href="https://www.avito.ru/extended-profile/switch?id=1&then=x">Воспитатель детского сада</a></p>
+  <table class="row collapse"><tr><th class="content_td"><table><tr><th><p class="name">Детский сад «Солнышко»</p></th></tr></table></th></tr></table>
+  <table class="row collapse quote"><tr><th><table><tr><th><p class="quote__content">Завтра в 10:20 удобно подойти на собеседование?</p></th></tr></table></th></tr></table>
+  <table class="row collapse quote"><tr><th><table><tr><th><p class="quote__content"><a href="https://www.avito.ru/extended-profile/switch?id=1&then=y">Ещё 2 сообщения</a></p></th></tr></table></th></tr></table>
+  <table class="button"><tr><td><a href="https://www.avito.ru/extended-profile/switch?id=1&then=z&token=SECRET">Ответить</a></td></tr></table>
+  <p class="text-center note"><a href="https://www.avito.ru/unsubscribe/x">Отключить уведомления о сообщениях</a></p>
+</div></td></tr></table>
+"""
+
+AVITO_CHAT_PLAIN_HTML = """
+<table><tr><td>Мастер Анна</td></tr>
+<tr><td>Стоимость работы от 14 до 16 тысяч, обновлять раз в полгода.</td></tr>
+<tr><td><a href="https://www.avito.ru/extended-profile/switch?id=2">Ответить</a></td></tr>
+<tr><td>Вы получили это письмо, потому что являетесь зарегистрированным пользователем Авито.</td></tr></table>
+"""
+
+
+def avito_mail(subject: str, html: str) -> bytes:
+    return with_subject(make_email("messages@avito.ru", html), subject)
+
+
+def avito_cards_html(*cards: tuple[int, str], extra: str = "") -> str:
+    rows = "".join(
+        f'<tr><td class="item-body"><a href="https://www.avito.ru/autosearch/get/t?itemId={item}&fromEmail=x">{title}</a>'
+        f"<p>50 000 ₽</p><p>Самара</p></td></tr>"
+        for item, title in cards
+    )
+    return f"{extra}<table>{rows}</table>"
+
+
+class AvitoAndHhRepliesTests(unittest.TestCase):
+    """2026-12-24: сообщения Авито, «Ответ на Ваше резюме» с *.hh.ru, письма Авито не о вакансиях
+    и вакансии в нестандартных письмах Авито; алерт о запуске отдельно от алертов связи."""
+
+    def setUp(self) -> None:
+        self.store = FakeStore()
+        self.store.history_done = True
+
+    def test_employer_reply_on_resume_is_invite(self) -> None:
+        self.assertEqual(detect_kind("Ответ на Ваше резюме", "Приглашаем на вакансию Менеджер по продажам"), "invite")
+        html = ("<p>Здравствуйте! Сеть магазинов «Ромашка». Приглашаем на вакансию Менеджер по продажам, "
+                "график 5/2, собеседования в будние дни.</p>")
+        raw = with_subject(make_email("employer@samara.hh.ru", html, auth=[auth_results("hh.ru")]), "Ответ на Ваше резюме")
+        mailbox = FakeMailbox({1: raw})
+        runner, telegram, _ = make_runner(mailbox, self.store)
+
+        runner.run_once()
+
+        [message] = telegram.sent
+        self.assertTrue(str(message["text"]).startswith("🎉 <b>Приглашение от работодателя</b>"))
+        self.assertIn("Сеть магазинов «Ромашка»", str(message["text"]))
+        self.assertEqual(message["button_url"], "https://hh.ru/applicant/negotiations")
+        self.assertEqual(mailbox.folders["Обработано"], [1])
+
+    def test_reject_link_word_is_not_vacancy(self) -> None:
+        html = ("<p>К сожалению, мы не готовы пригласить Вас на интервью по вакансии «Кассир».</p>"
+                '<p>Посмотреть вакансию можно по этой <a href="https://hh.ru/vacancy/5">ссылке</a></p>')
+        notice = parse_notice(hh_notice_email("Работодатель не готов пригласить вас на интервью", html))
+        assert notice is not None
+        self.assertEqual((notice.kind, notice.vacancy, notice.url), ("reject", None, "https://hh.ru/vacancy/5"))
+
+    def test_avito_chat_alert(self) -> None:
+        mailbox = FakeMailbox({1: avito_mail("Вам пришли новые сообщения", AVITO_CHAT_HTML)})
+        runner, telegram, _ = make_runner(mailbox, self.store)
+
+        report = runner.run_once()
+
+        self.assertEqual(report.notices_sent, 1)
+        [message] = telegram.sent
+        self.assertEqual(str(message["text"]), "💬 <b>Авито: новое сообщение</b> · ещё 2\n"
+                                               "📌 Воспитатель детского сада\n"
+                                               "👤 Детский сад «Солнышко»\n"
+                                               "<blockquote>Завтра в 10:20 удобно подойти на собеседование?</blockquote>\n"
+                                               "🔗 Авито")
+        self.assertEqual(message["button_text"], "Открыть чат")
+        self.assertEqual(message["button_url"], "https://www.avito.ru/profile/messenger")  # без token из письма
+        self.assertFalse(message["silent"])
+        self.assertEqual(mailbox.folders["Обработано"], [1])
+        self.assertEqual(self.store.vacancies, {})
+
+    def test_avito_chat_without_classes(self) -> None:
+        notice = parse_notice(avito_mail("Вам пришло новое сообщение", AVITO_CHAT_PLAIN_HTML))
+        assert notice is not None
+        self.assertEqual((notice.kind, notice.source, notice.vacancy, notice.count), ("avito_chat", "avito.ru", None, None))
+        self.assertEqual(notice.employers, ("Мастер Анна",))
+        self.assertEqual(notice.snippet, "Стоимость работы от 14 до 16 тысяч, обновлять раз в полгода.")
+
+    def test_avito_chat_can_be_turned_off(self) -> None:
+        mailbox = FakeMailbox({1: avito_mail("Вам пришло новое сообщение", AVITO_CHAT_HTML)})
+        runner, _, _ = make_runner(mailbox, self.store, HH_NOTICES="invite,reject,chat")
+
+        runner.run_once()
+
+        self.assertEqual(list(mailbox.messages), [1])  # не наше - не трогаем
+
+    def test_avito_listing_kind(self) -> None:
+        from jobs_feed.email_parser import avito_listing_kind
+
+        caption = '<a href="https://www.avito.ru/autosearch/get/t">"Запрос" → Вакансии</a>'
+        nested = ('<a href="https://www.avito.ru/extended-profile/switch?id=1&then='
+                  'https%3A%2F%2Fwww.avito.ru%2FmailStat%2Fclick%3Fredirect%3Dhttps%253A%252F%252Fwww.avito.ru%252Fall%252Fvakansii">x</a>')
+        estate = '<a href="https://www.avito.ru/extended-profile/switch?then=https%3A%2F%2Fwww.avito.ru%2Fall%2Fnedvizhimost">x</a>'
+        self.assertEqual(avito_listing_kind(avito_mail("Новые объявления", caption)), "jobs")
+        self.assertEqual(avito_listing_kind(avito_mail("Это популярно 📈", nested)), "jobs")
+        self.assertEqual(avito_listing_kind(avito_mail("Новая вакансия для вас", "<p>x</p>")), "jobs")
+        self.assertEqual(avito_listing_kind(avito_mail("🔎🏬 20 новых объявлений", estate)), "other")
+        self.assertEqual(avito_listing_kind(avito_mail("Это популярно 📈", '<a href="https://www.avito.ru/123">x</a>')), None)
+
+    def test_avito_real_estate_is_not_a_vacancy(self) -> None:
+        estate = '<a href="https://www.avito.ru/extended-profile/switch?then=https%3A%2F%2Fwww.avito.ru%2Fall%2Fnedvizhimost">Недвижимость</a>'
+        raw = avito_mail("🔎🏬 20 новых объявлений", avito_cards_html((801, "Офис 40 м²"), (802, "Торговое помещение"), extra=estate))
+        mailbox = FakeMailbox({1: raw})
+        runner, telegram, _ = make_runner(mailbox, self.store)
+
+        runner.run_once()
+
+        self.assertEqual(self.store.vacancies, {})
+        self.assertEqual(list(mailbox.messages), [1])  # остаётся во входящих
+        self.assertEqual(only_vacancies(telegram), [])
+
+    def test_avito_single_vacancy_in_other_mailing_is_sent(self) -> None:
+        jobs = '<a href="https://www.avito.ru/samara/vakansii">Все вакансии</a>'
+        raw = avito_mail("Для вас нашлось 🔍", avito_cards_html((901, "Бариста-кассир в кофейню"), extra=jobs))
+        promo = avito_mail("Это популярно 📈", avito_cards_html((902, "Диван угловой")))
+        mailbox = FakeMailbox({1: raw, 2: promo})
+        runner, telegram, _ = make_runner(mailbox, self.store)
+
+        runner.run_once()
+
+        self.assertEqual(list(self.store.vacancies), ["avito.ru:901"])  # диван из рекламы - не вакансия
+        self.assertEqual(mailbox.folders["Обработано"], [1])
+        self.assertEqual(list(mailbox.messages), [2])
+
+    def test_startup_alert_is_separate_from_connection_alerts(self) -> None:
+        for env, expected in (({"CONNECTION_ALERTS": "off"}, 1), ({"CONNECTION_ALERTS": "off", "STARTUP_ALERTS": "off"}, 0)):
+            with self.subTest(env=env):
+                telegram = FakeTelegram()
+                runner = Runner(load_settings({**ENV, **env}), FakeStore(), lambda host: FakeMailbox({}), telegram,
+                                sleep=lambda _: None)
+                runner.startup_check()
+                runner.notify_startup()
+                self.assertEqual(len(telegram.sent), expected)
+        with self.assertRaises(ConfigError):
+            load_settings({**ENV, "STARTUP_ALERTS": "loud"})
+
+    def test_weekly_notice_report_counts_avito_messages(self) -> None:
+        import json
+
+        from jobs_feed.weekly import notice_report
+
+        since = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
+        until = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
+        rows = [("<a@x>", json.dumps({"kind": "avito_chat"})), ("<b@x>", json.dumps({"kind": "avito_chat"})),
+                ("<c@x>", json.dumps({"kind": "reject"}))]
+        text = notice_report(rows, since, until)
+        self.assertTrue(text.startswith("📊 <b>hh.ru и Авито за неделю</b>"))
+        self.assertIn("✖️ Отказы: 1 · 💬 Сообщения Авито: 2", text)
+        self.assertTrue(notice_report(rows[2:], since, until).startswith("📊 <b>hh.ru за неделю</b>"))
+
 if __name__ == "__main__":
     unittest.main()

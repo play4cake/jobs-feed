@@ -93,12 +93,13 @@ NOTICE_BUTTONS = {
     "invite": "Открыть отклик",
     "reject": "Открыть отклик",
     "chat": "Открыть чат",
+    "avito_chat": "Открыть чат",
 }
 NOTICE_EMPLOYERS_SHOWN = 10
 
 
 def notice_message(notice: Notice) -> str:
-    """Текст алерта по уведомлению hh. Деталей не нашлось - показываем тему письма."""
+    """Текст алерта по уведомлению hh или сообщению Авито. Деталей не нашлось - показываем тему письма."""
     kind = notice.kind
     if kind == "views_daily":
         head = f"👀 <b>Резюме посмотрели: {notice.count}</b> · за день" if notice.count else "👀 <b>Просмотры резюме за день</b>"
@@ -108,11 +109,17 @@ def notice_message(notice: Notice) -> str:
         head = "🎉 <b>Приглашение от работодателя</b>"
     elif kind == "reject":
         head = "✖️ <b>Отказ по отклику</b>"
+    elif kind == "avito_chat":
+        # 2026-12-24: Авито - сообщение в чате (работа или личное - не различаем, польз.: присылать все)
+        head = "💬 <b>Авито: новое сообщение</b>"
+        if notice.count:
+            head += f" · ещё {notice.count}"
     else:
         head = "💬 <b>Сообщение от работодателя</b>"
     lines = [head]
+    avito = notice.source == "avito.ru"
     if notice.vacancy:
-        lines.append(f"💼 {escape(notice.vacancy)}")
+        lines.append(f"{'📌' if avito else '💼'} {escape(notice.vacancy)}")
     if notice.employers:
         if kind == "views_daily":
             shown = notice.employers[:NOTICE_EMPLOYERS_SHOWN]
@@ -122,12 +129,12 @@ def notice_message(notice: Notice) -> str:
                 rows.append(f"и ещё {rest}")
             lines.append("<blockquote>" + "\n".join(rows) + "</blockquote>")
         else:
-            lines.append("🏢 " + escape(", ".join(notice.employers[:3])))
+            lines.append(f"{'👤' if avito else '🏢'} " + escape(", ".join(notice.employers[:3])))
     if notice.snippet:
         lines.append(f"<blockquote>{escape(notice.snippet)}</blockquote>")
     if not (notice.vacancy or notice.employers or notice.snippet or notice.count):
         lines.append(f"<i>{escape(notice.subject or 'без темы')}</i>")
-    lines.append("🔗 hh.ru")
+    lines.append("🔗 Авито" if avito else "🔗 hh.ru")
     return "\n".join(lines)
 
 

@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS vacancies (
     alert_changed_at TIMESTAMPTZ
 );
 
--- 2026-12-24: new = ждёт процесса-фильтра (стоп-слова); фильтр переводит в pending или skipped.
+-- 2026-12-24: new = ждёт процесса-фильтра (стоп-слова), фильтр переводит в pending или skipped.
 -- card_text - текст карточки из письма, по нему фильтр ищет стоп-слова.
 ALTER TABLE vacancies DROP CONSTRAINT IF EXISTS vacancies_alert_state_check;
 ALTER TABLE vacancies ADD CONSTRAINT vacancies_alert_state_check

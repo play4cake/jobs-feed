@@ -9,8 +9,8 @@ from email.utils import getaddresses, parsedate_to_datetime
 from hashlib import sha256
 from html.parser import HTMLParser
 import re
-from typing import Iterable
-from urllib.parse import parse_qs, urlsplit, urlunsplit
+from typing import Iterable, Literal
+from urllib.parse import parse_qs, parse_qsl, urlsplit, urlunsplit
 
 from .geo import city_from_avito_url, detect_city
 from .models import LinkKind, Source, Vacancy, extract_salary
@@ -423,6 +423,58 @@ def _parse_avito(
             )
         )
     return vacancies
+
+
+# 2026-12-24: о чём письмо Авито с объявлениями. Тема «N новых объявлений» приходит и с недвижимостью
+# (12-24 в базу как «вакансии» попали 20 офисов и торговых площадей из «🔎🏬 20 новых объявлений»),
+# а вакансия бывает и в нестандартном письме (польз.: «вам новая вакансия найдена и там одна - тоже
+# присылать»). Признаки вакансий: «ваканси» в теме, подпись автопоиска «"Запрос" → Вакансии», ссылка
+# (в т.ч. внутри редиректа) с сегментом пути vakansii. Признаки другого: подпись «→ <не вакансии>»,
+# ссылка на раздел /all/<раздел>.
+_AVITO_ALL_CATEGORY = re.compile(r"^/all/([a-z_]+)/?$")
+
+
+def _expanded_urls(href: str, depth: int = 0) -> list[str]:
+    """Ссылка и все ссылки, вложенные в её параметры (редиректы mailStat/extended-profile)."""
+    urls = [href]
+    if depth < 3:
+        try:
+            pairs = parse_qsl(urlsplit(href).query)
+        except ValueError:
+            return urls
+        for _, value in pairs:
+            if value.startswith(("http://", "https://")):
+                urls.extend(_expanded_urls(value, depth + 1))
+    return urls
+
+
+def avito_listing_kind(raw_message: bytes) -> Literal["jobs", "other"] | None:
+    """«jobs» - письмо Авито про вакансии, «other» - про другой раздел, None - признаков нет."""
+    message = BytesParser(policy=policy.default).parsebytes(raw_message)
+    if re.search(r"ваканси", str(message.get("Subject") or ""), re.IGNORECASE):
+        return "jobs"
+    other = False
+    for html in _html_parts(message):
+        tree = _EmailHTMLTree()
+        tree.feed(html)
+        for element in _walk(tree.root):
+            if element.tag != "a":
+                continue
+            text = " ".join(element.text().split())
+            if "→" in text:
+                if re.search(r"→\s*ваканси", text, re.IGNORECASE):
+                    return "jobs"
+                other = True
+            for url in _expanded_urls(element.attrs.get("href") or ""):
+                try:
+                    path = urlsplit(url).path.lower()
+                except ValueError:
+                    continue
+                if "vakansii" in path.split("/"):
+                    return "jobs"
+                if _AVITO_ALL_CATEGORY.match(path):
+                    other = True
+    return "other" if other else None
 
 
 def parse_email(

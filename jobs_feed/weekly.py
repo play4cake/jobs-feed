@@ -173,7 +173,7 @@ def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime
     views_known = False
     companies: Counter[str] = Counter()
     invites: list[str] = []
-    rejects = chats = 0
+    rejects = chats = avito_chats = 0
     for message_id, data in rows:
         if message_id:
             if message_id in seen:
@@ -202,8 +202,12 @@ def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime
             rejects += 1
         elif kind == "chat":
             chats += 1
+        elif kind == "avito_chat":
+            avito_chats += 1
 
-    lines = [f"📊 <b>hh.ru за неделю</b> · {period_text(since, until)}"]
+    # 2026-12-24: сообщения Авито - отдельной строкой; без них заголовок прежний
+    title = "hh.ru и Авито" if avito_chats else "hh.ru"
+    lines = [f"📊 <b>{title} за неделю</b> · {period_text(since, until)}"]
     if daily:
         lines.append(f"👀 Просмотры резюме: {views_total} по {daily} сводк{'е' if daily == 1 else 'ам'}"
                      if views_known else f"👀 Сводок о просмотрах резюме: {daily}")
@@ -219,7 +223,15 @@ def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime
         if len(invites) > INVITES_SHOWN:
             shown.append(f"и ещё {len(invites) - INVITES_SHOWN}")
         lines.append("<blockquote>" + "\n".join(shown) + "</blockquote>")
-    tail = [part for part in (f"✖️ Отказы: {rejects}" if rejects else "", f"💬 Сообщения: {chats}" if chats else "") if part]
+    tail = [
+        part
+        for part in (
+            f"✖️ Отказы: {rejects}" if rejects else "",
+            f"💬 Сообщения: {chats}" if chats else "",
+            f"💬 Сообщения Авито: {avito_chats}" if avito_chats else "",
+        )
+        if part
+    ]
     if tail:
         lines.append(" · ".join(tail))
     if len(lines) == 1:

@@ -6,6 +6,8 @@
 - invite      - приглашение на вакансию / собеседование («Приглашения и отказы»);
 - reject      - отказ по отклику («Приглашения и отказы»);
 - chat        - «Сообщения в чате».
+- avito_chat  - Авито «Вам пришло новое сообщение» / «Вам пришли новые сообщения» (2026-12-24, польз.:
+                «алерт по всем сообщениям Авито»; работу от личной переписки не отличить - приходят все).
 «Новые вакансии для вас» и «Автопоиски» - это рассылки вакансий, их разбирает email_parser.
 
 Образцов этих писем нет («примера письма у нас нет»), поэтому разбор по общим признакам:
@@ -40,8 +42,8 @@ from .email_parser import (
     _walk,
 )
 
-NoticeKind = Literal["views_daily", "views", "invite", "reject", "chat"]
-NOTICE_KINDS: tuple[NoticeKind, ...] = ("views_daily", "views", "invite", "reject", "chat")
+NoticeKind = Literal["views_daily", "views", "invite", "reject", "chat", "avito_chat"]
+NOTICE_KINDS: tuple[NoticeKind, ...] = ("views_daily", "views", "invite", "reject", "chat", "avito_chat")
 
 # Куда вести кнопку, если в письме не нашлось подходящей ссылки hh.ru.
 FALLBACK_URLS: dict[str, str] = {
@@ -50,6 +52,8 @@ FALLBACK_URLS: dict[str, str] = {
     "invite": "https://hh.ru/applicant/negotiations",
     "reject": "https://hh.ru/applicant/negotiations",
     "chat": "https://hh.ru/applicant/negotiations",
+    # ссылки в письме Авито - extended-profile/switch с параметрами входа в профиль: в канал их не выносим
+    "avito_chat": "https://www.avito.ru/profile/messenger",
 }
 
 
@@ -62,6 +66,7 @@ class Notice:
     vacancy: str | None = None
     url: str | None = None
     snippet: str | None = None
+    source: str = "hh.ru"
 
 
 def _fold(value: str) -> str:
@@ -74,7 +79,8 @@ _DAILY_TEXT = re.compile(r"сводк|за\s+(?:день|сутки)")
 _INVITE = re.compile(r"приглаш")
 _REJECT = re.compile(r"отказ|к\s+сожалению|не\s+готов\w*\s+(?:пригласить|продолжить|предложить)")
 _CHAT = re.compile(r"сообщени|написал|\bчат")
-_RESPONSE = re.compile(r"отклик|ответ\s+работодател|ответил")
+# 2026-12-24: «Ответ на Ваше резюме» - письмо работодателя с *.hh.ru (приглашение работодателя уходило в ignored)
+_RESPONSE = re.compile(r"отклик|ответ\s+работодател|ответил|ответ\w*\s+на\s+(?:ваш\w*\s+)?резюме")
 # «Приглашаем на вебинар» и прочая реклама: приглашение считаем только рядом со словами про работу.
 _JOB_CONTEXT = re.compile(r"ваканси|собеседовани|интервью|отклик|работодател")
 
@@ -135,8 +141,11 @@ def _role(url: str) -> str | None:
     return None
 
 
+# 2026-12-24 (1.3.1): + «ссылке/здесь/тут» - в отказе hh «Посмотреть вакансию можно по этой ссылке»
+# ссылка на /vacancy/ подписана «ссылке», и в алерте было «💼 ссылке».
 _GENERIC_TEXT = re.compile(
-    r"^(?:посмотреть|подробнее|перейти|открыть|ответить|смотреть|все\b|узнать|откликнуться|написать|читать)"
+    r"^(?:посмотреть|подробнее|перейти|открыть|ответить|смотреть|все\b|узнать|откликнуться|написать|читать"
+    r"|ссылк|по\s+(?:этой\s+)?ссылк|здесь\b|тут\b)"
 )
 _BOILERPLATE = re.compile(
     r"отписат|настро\w*\s+уведомлени|уведомлени\w*\s+можно|вправе|©|мобильн\w*\s+приложени|не\s+отвечайте"
@@ -205,6 +214,8 @@ def parse_notice(
         source = _source_from_message(message)
     except UnsupportedSenderError:
         return None
+    if source == "avito.ru":
+        return _parse_avito_chat(message, verify_sender=verify_sender, trusted_authserv=trusted_authserv)
     if source != "hh.ru":
         return None
     subject = _message_subject(message)
@@ -267,4 +278,78 @@ def parse_notice(
         vacancy=vacancies[0] if vacancies else None,
         url=url,
         snippet=None if views else _snippet(blocks, subject, set(employers) | set(vacancies)),
+    )
+
+
+_AVITO_CHAT_SUBJECT = re.compile(r"нов\w*\s+сообщени")
+_AVITO_MORE = re.compile(r"^еще\s+(\d{1,4})\s+сообщени")
+_AVITO_AD = re.compile(r"^объявлени\w*[:\s]*", re.IGNORECASE)
+
+
+def _parse_avito_chat(
+    message: Message,
+    *,
+    verify_sender: bool,
+    trusted_authserv: re.Pattern[str],
+) -> Notice | None:
+    """2026-12-24: письмо Авито о сообщении в чате. Разметка (12-24): p.intro «Объявление <название>»
+    (если чат по объявлению), p.name - кто написал, p.quote__content - текст и «Ещё N сообщения».
+    Классов нет - то же по порядку блоков до кнопки «Ответить»."""
+    subject = _message_subject(message)
+    if not _AVITO_CHAT_SUBJECT.search(_fold(subject)):
+        return None
+    ad: str | None = None
+    sender: str | None = None
+    texts: list[str] = []
+    more: int | None = None
+    blocks: list[str] = []
+    for html in _html_parts(message):
+        tree = _EmailHTMLTree()
+        tree.feed(html)
+        for element in _walk(tree.root):
+            classes = str(element.attrs.get("class", "")).split()
+            text = " ".join(element.text().split())
+            if not text:
+                continue
+            if "intro" in classes and ad is None:
+                ad = _AVITO_AD.sub("", text).strip() or None
+            elif "name" in classes and sender is None:
+                sender = text
+            elif "quote__content" in classes:
+                found = _AVITO_MORE.match(_fold(text))
+                if found:
+                    more = int(found.group(1))
+                elif text not in texts:
+                    texts.append(text)
+        blocks.extend(_leaf_blocks(tree.root))
+    if not (sender or texts):
+        rest: list[str] = []
+        for block in blocks:
+            text = " ".join(block.split())
+            folded = _fold(text)
+            if folded == "ответить" or _BOILERPLATE.search(folded):
+                break
+            found = _AVITO_MORE.match(folded)
+            if found:
+                more = int(found.group(1))
+            elif ad is None and not rest and _AVITO_AD.match(text):
+                ad = _AVITO_AD.sub("", text).strip() or None
+            else:
+                rest.append(text)
+        if rest:
+            sender, texts = rest[0], rest[1:]
+    if verify_sender:
+        _verify_sender(message, "avito.ru", trusted_authserv)
+    snippet = " ".join(texts) or None
+    if snippet and len(snippet) > 300:
+        snippet = snippet[:299].rstrip() + "…"
+    return Notice(
+        kind="avito_chat",
+        subject=subject,
+        count=more,
+        employers=(sender,) if sender else (),
+        vacancy=ad,
+        url=FALLBACK_URLS["avito_chat"],
+        snippet=snippet,
+        source="avito.ru",
     )

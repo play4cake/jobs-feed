@@ -4,6 +4,7 @@ from collections.abc import Sequence
 import unittest
 
 from jobs_feed.models import Vacancy
+from jobs_feed.postgres_store import schema_statements
 from jobs_feed.postgres_store import (
     HISTORY_IMPORT_NOTE,
     RAW_EMAIL_RETENTION_DAYS,
@@ -286,6 +287,20 @@ class PostgresStoreTests(unittest.TestCase):
                     ),
                     parse_status="error",
                 )
+
+
+
+class SchemaFileTests(unittest.TestCase):
+    """2026-12-24: настоящий schema.sql (не имитация): «;» в комментарии резала команду - на чистой базе падало
+    «syntax error at or near "фильтр"». Каждая команда должна начинаться с SQL, а не с обрывка текста."""
+
+    def test_every_statement_is_sql(self) -> None:
+        statements = schema_statements()
+        self.assertGreater(len(statements), 10)
+        for statement in statements:
+            with self.subTest(statement=statement[:60]):
+                self.assertRegex(statement, r"^(CREATE|ALTER|DROP|UPDATE|INSERT|DO|COMMENT)\b")
+                self.assertNotIn("--", statement)
 
 
 if __name__ == "__main__":

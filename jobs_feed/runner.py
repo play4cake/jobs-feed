@@ -44,6 +44,7 @@ from .email_parser import (
     NoVacanciesFound,
     UnsupportedSenderError,
     UnverifiedSenderError,
+    avito_listing_kind,
     parse_email,
 )
 from .formatting import (
@@ -76,6 +77,8 @@ DELETE = ":delete:"  # destination(): письмо удалить из ящик�
 MAILING_STATUSES = ("parsed", "no_vacancies", "unrecognized", "error")
 NOTE_DUPLICATE = "дубль названия"
 NOTE_REPEAT = "название уже присылалось"
+# 2026-12-24: письмо Авито с темой рассылки, но про другой раздел (недвижимость, услуги) - не трогаем
+NOTE_AVITO_NOT_JOBS = "Авито: объявления не о вакансиях"
 # NOTE_STOP_WORD («стоп-слово») ставит процесс-фильтр (filter_service), импорт выше - для совместимости.
 # 2026-12-24: ключи service_state недельного расписания (значение - момент расписания в ISO).
 STATE_NOTICE_REPORT = "weekly_notice_report_slot"
@@ -288,17 +291,31 @@ class Runner:
 
         if source is None:
             return result("unsupported", error="отправитель не hh.ru/avito.ru")
-        if not (subject and self.settings.alert_subjects.search(subject)):
-            # 2026-12-24: уведомление hh (просмотры резюме, приглашение, отказ, чат) - отдельный алерт.
-            # DKIM проверяется только у писем, похожих на уведомление: поддельное «приглашение» = фишинг.
-            if source == "hh.ru" and self.settings.hh_notices:
+        listing = bool(subject and self.settings.alert_subjects.search(subject))
+        if source == "avito.ru":
+            # 2026-12-24: Авито шлёт «N новых объявлений» и про недвижимость/услуги - такие не вакансии;
+            # а вакансия может прийти и в письме с другой темой (польз.: «и там одна - тоже присылать»).
+            try:
+                kind = avito_listing_kind(raw)
+            except Exception:  # noqa: BLE001 - сбой проверки не должен ронять проход
+                log.exception("ошибка проверки раздела письма Авито")
+                kind = None
+            if listing and kind == "other":
+                return result("ignored", error=NOTE_AVITO_NOT_JOBS)
+            if not listing and kind == "jobs" and self._has_cards(raw):
+                listing = True
+        if not listing:
+            # 2026-12-24: уведомление hh (просмотры резюме, приглашение, отказ, чат) или сообщение Авито -
+            # отдельный алерт. DKIM проверяется только у писем, похожих на уведомление: поддельное
+            # «приглашение» = фишинг.
+            if self.settings.hh_notices:
                 notice: Notice | None = None
                 try:
                     notice = parse_notice(raw)
                 except UnverifiedSenderError as exc:
                     return result("unsupported", error=UNVERIFIED_PREFIX + str(exc))
                 except Exception:  # noqa: BLE001 - сбой разбора уведомления не должен ронять проход
-                    log.exception("ошибка разбора уведомления hh")
+                    log.exception("ошибка разбора уведомления %s", source)
                 if notice is not None and notice.kind in self.settings.hh_notices:
                     return result("notice", notice=notice)
             # Не рассылка и не уведомление - не наше письмо, не трогаем (и не проверяем DKIM: тревоги не нужны).
@@ -318,6 +335,17 @@ class Runner:
             log.exception("ошибка разбора письма")
             return result("error", error=f"{type(exc).__name__}: {exc}")
         return result("parsed", vacancies)
+
+    def _has_cards(self, raw: bytes) -> bool:
+        """Пробный разбор без проверки DKIM: есть ли в письме карточки вакансий. Сам разбор (уже с DKIM)
+        идёт дальше обычным путём - поддельное письмо с вакансиями станет unsupported, как и рассылка."""
+        try:
+            return bool(parse_email(raw, default_city=self.settings.default_city, verify_sender=False))
+        except EmailParseError:
+            return False
+        except Exception:  # noqa: BLE001
+            log.exception("ошибка пробного разбора письма")
+            return False
 
     def destination(self, status: ParseStatus) -> str | None:
         """DELETE - удалить из ящика; имя папки - перенести; None - оставить где лежит."""
@@ -405,7 +433,7 @@ class Runner:
         """Алерт «jobs-feed запущен» со статусом входа в каждый адрес. Не ушёл - повтор в следующем проходе."""
         if self._startup_pending is None:
             return
-        target = self.settings.connection_alerts
+        target = self.settings.startup_alerts  # 2026-12-24: было connection_alerts
         sender = self.telegram if target == "main" else self.ops if target == "ops" else None
         if sender is not None:
             filter_up = bool(self.filter_status()["up"]) if self.filter_status else None

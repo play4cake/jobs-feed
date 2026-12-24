@@ -68,6 +68,7 @@ class Settings:
     report_tz: tzinfo
     hh_notices: tuple[str, ...]
     connection_alerts: str
+    startup_alerts: str
     alert_subjects: re.Pattern[str]
     poll_interval: int
     health_max_age: int
@@ -199,6 +200,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     connection_alerts = (env.get("CONNECTION_ALERTS", "").strip().lower() or "main")
     if connection_alerts not in CONNECTION_ALERT_TARGETS:
         raise ConfigError("CONNECTION_ALERTS: main, ops или off")
+    # 2026-12-24: алерт «jobs-feed запущен» - своя настройка (польз. выключил алерты связи, запуск оставил)
+    startup_alerts = (env.get("STARTUP_ALERTS", "").strip().lower() or "main")
+    if startup_alerts not in CONNECTION_ALERT_TARGETS:
+        raise ConfigError("STARTUP_ALERTS: main, ops или off")
     done_folder = env.get("IMAP_DONE_FOLDER", "Обработано").strip() or "Обработано"
     # 2026-12-24: уведомления hh.ru отдельными алертами (по умолчанию все виды; пусто = как раньше, письма не трогаем).
     hh_notices = _list(env, "HH_NOTICES", NOTICE_KINDS)
@@ -252,6 +257,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         report_tz=_report_tz(env),
         hh_notices=hh_notices,
         connection_alerts=connection_alerts,
+        startup_alerts=startup_alerts,
         alert_subjects=alert_subjects,
         poll_interval=_int(env, "POLL_INTERVAL", 120, 30),
         health_max_age=_int(env, "HEALTH_MAX_AGE", 900, 60),
