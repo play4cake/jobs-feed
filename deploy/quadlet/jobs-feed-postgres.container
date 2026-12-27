@@ -1,0 +1,33 @@
+# PostgreSQL for jobs-feed (Podman Quadlet, rootful). Skip it if you already have PostgreSQL:
+# then make the database and the role by hand (README) and point DATABASE_URL at it.
+#   install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env
+#   install -m 644 deploy/quadlet/jobs-feed.network deploy/quadlet/jobs-feed-postgres.container /etc/containers/systemd/
+#   systemctl daemon-reload && systemctl start jobs-feed-postgres
+[Unit]
+Description=jobs-feed: PostgreSQL
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=jobs-feed-postgres
+Image=docker.io/library/postgres:18-alpine
+Network=jobs-feed.network
+NetworkAlias=postgres
+# the image reads POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD from the same settings file
+EnvironmentFile=/etc/jobs-feed.env
+Volume=jobs-feed-pgdata:/var/lib/postgresql
+ShmSize=128m
+HealthCmd=pg_isready -h 127.0.0.1
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=10
+Notify=healthy
+LogDriver=journald
+StopTimeout=60
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

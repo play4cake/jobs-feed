@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Versions of the GitHub Actions in .github/workflows (they are pinned by commit SHA)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  # psycopg in requirements.txt
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly

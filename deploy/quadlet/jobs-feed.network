@@ -1,0 +1,3 @@
+# Network of jobs-feed and its PostgreSQL for Podman (Quadlet, rootful).
+[Network]
+NetworkName=jobs-feed

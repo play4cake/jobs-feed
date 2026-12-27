@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r requirements.txt
+          /tmp/venv/bin/python -m unittest
+
+      - name: Quadlet files
+        run: |
+          mkdir /tmp/units
+          cp deploy/quadlet/* /tmp/units/
+          sudo QUADLET_UNIT_DIRS=/tmp/units /usr/libexec/podman/quadlet -dryrun > /tmp/units/out
+          test "$(grep -c '^ExecStart=.*podman run' /tmp/units/out)" = 2
+
+      - name: systemd unit
+        run: |
+          sed 's#/opt/jobs-feed/venv/bin/python#/usr/bin/python3#' deploy/systemd/jobs-feed.service > /tmp/jobs-feed.service
+          systemd-analyze verify /tmp/jobs-feed.service
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No real mailbox or bot: the service must still start, make the schema and answer on /status.
+      - name: PostgreSQL + the service from compose.yaml
+        run: |
+          sed -e 's#^IMAP_USER=.*#IMAP_USER=ci@example.org#' .env.example > .env
+          printf '%s\n' IMAP_HOSTS=127.0.0.1 IMAP_TIMEOUT=1 IMAP_RETRY_ATTEMPTS=0 \
+            TELEGRAM_API_URL=http://127.0.0.1:9 STARTUP_ALERTS=off >> .env
+          docker compose up -d --build --quiet-pull
+          for i in $(seq 60); do
+            curl -fs http://127.0.0.1:8080/status > /tmp/status.json && break
+            sleep 2
+          done
+          jq -e 'has("healthy")' /tmp/status.json
+          docker compose exec -T postgres psql -U jobsfeed -d jobsfeed -tAc \
+            "select count(*) from information_schema.tables where table_schema = 'public'" | grep -qv '^0$'
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 50

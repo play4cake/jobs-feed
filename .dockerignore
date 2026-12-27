@@ -1,0 +1,6 @@
+.env
+.env.*
+.git
+samples
+**/__pycache__
+*.eml

@@ -1,92 +1,516 @@
-# jobs-feed
+<p align="center"><a href="#english">🇬🇧 English</a> · <a href="#russian">🇷🇺 Русский</a></p>
 
-Разбирает письма-рассылки вакансий hh.ru и Avito из почтового ящика Яндекса и присылает новые вакансии в Telegram-канал.
+<p align="center">
+  <img src="https://img.shields.io/badge/hh.ru_·_Avito-vacancies-D6001C" alt="hh.ru and Avito">
+  <img src="https://img.shields.io/badge/Telegram-messages-26A5E4?logo=telegram&logoColor=white" alt="Telegram">
+  <img src="https://img.shields.io/badge/PostgreSQL-storage-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/Podman-ready-892CA0?logo=podman&logoColor=white" alt="Podman">
+  <img src="https://img.shields.io/badge/systemd-ready-30D475" alt="systemd">
+  <img src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white" alt="Prometheus">
+  <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT">
+</p>
 
-Запускается одним контейнером (Podman/Docker) рядом с PostgreSQL: отдельная база и роль только для jobs-feed. Страницу статуса и базу держать во внутренней сети, наружу не публиковать.
+<a id="contents"></a>
 
-## Как работает
+## 📖 Contents · Содержание
 
-В контейнере два процесса (2026-12-24, решение польз.): основной (почта, алерты, расписание, страница статуса) и **процесс-фильтр стоп-слов** (`python -m jobs_feed filter`). Основной запускает фильтр сам и перезапускает через 10 с, если тот упал; фильтр лежит дольше минуты — контейнер unhealthy.
+| 🇬🇧 English | 🇷🇺 Русский |
+| --- | --- |
+| [💼 jobs-feed](#english) | [💼 jobs-feed](#russian) |
+| [📦 What you need](#en-need) | [📦 Что нужно](#ru-need) |
+| [⚙️ 1. Settings](#en-settings-file) | [⚙️ 1. Настройки](#ru-settings-file) |
+| [🐳 2a. Docker compose](#en-compose) | [🐳 2а. Docker compose](#ru-compose) |
+| [🐳 2b. docker run](#en-docker-run) | [🐳 2б. docker run](#ru-docker-run) |
+| [🦭 2c. podman run](#en-podman-run) | [🦭 2в. podman run](#ru-podman-run) |
+| [🦭 2d. podman compose](#en-podman-compose) | [🦭 2г. podman compose](#ru-podman-compose) |
+| [🦭 2e. Podman Quadlet](#en-quadlet) | [🦭 2д. Podman Quadlet](#ru-quadlet) |
+| [🧩 2f. Without containers (systemd)](#en-systemd) | [🧩 2е. Без контейнеров (systemd)](#ru-systemd) |
+| [🐘 Your own PostgreSQL](#en-own-db) | [🐘 Свой PostgreSQL](#ru-own-db) |
+| [🔍 Status and metrics](#en-status) | [🔍 Статус и метрики](#ru-status) |
+| [🛠️ Commands](#en-commands) | [🛠️ Команды](#ru-commands) |
+| [🧾 All settings](#en-all-settings) | [🧾 Все настройки](#ru-all-settings) |
+| [🔒 Safety](#en-safety) | [⚙️ Как работает](#ru-how) |
+| [🧪 Tests](#en-tests) | [🔒 Безопасность](#ru-safety) |
+| [📄 License](#en-license) | [🧪 Тесты](#ru-tests) · [📄 Лицензия](#ru-license) |
 
-**При запуске** основной процесс входит (логин) в каждый адрес IMAP по очереди с паузой 10 с и присылает беззвучное «🚀 jobs-feed запущен · почта 3/3» со статусом каждого адреса и фильтра (🟢/🔴).
+<a id="english"></a>
 
-С 1.2.0 (2026-12-24) раз в 2 минуты (`POLL_INTERVAL`) сервис делает один проход:
+# 💼 jobs-feed
 
-1. Удаляет из базы копии писем (`.eml`) старше 7 дней (`RAW_RETENTION_DAYS`). Вакансии, метаданные писем и ключи дублей остаются.
-2. **Проверяет связь с IMAP.** Три адреса одного ящика (`IMAP_HOSTS`: `imap.yandex.ru`, `imap.ya.ru`, `imap.yandex.com`) проверяются по очереди, не одновременно: пауза 10 с (`IMAP_HOST_GAP`), таймаут 30 с (`IMAP_TIMEOUT`). Проверка — TLS и приветствие сервера, без входа в ящик.
-   - Пропал один адрес или все — **алерта нет**, контейнер остаётся healthy.
-   - Не отвечает ни один — повтор через 60 с (`IMAP_RETRY_DELAY`) до 5 раз (`IMAP_RETRY_ATTEMPTS`), то есть около 5 минут, затем снова раз в 2 минуты.
-   - Адрес, который был недоступен, снова отвечает — одно беззвучное сообщение «🟢 Почта снова на связи · не было N мин» со статусом всех трёх адресов (🟢/🔴). Куда отправлять, задаёт `CONNECTION_ALERTS`: `main` (канал вакансий, по умолчанию), `ops` (служебный чат) или `off`. Алерт «🚀 jobs-feed запущен» с 1.3.0 настраивается отдельно — `STARTUP_ALERTS` (те же значения, по умолчанию `main`).
-3. **Почта** — через первый доступный адрес. Если соединение сорвалось посреди работы, проход продолжается через следующий адрес; обработка идемпотентна.
-   - Ищет во «Входящих» письма от hh.ru и avito.ru. Письма, которые уже есть в базе, повторно не разбирает.
-   - Сортирует письма по теме (`ALERT_SUBJECTS`):
-     - **Рассылка вакансий** («подходящие вакансии» у hh.ru, «новые объявления» у Avito). Сначала проверяется отправитель: верхний `Authentication-Results` входящего сервера Яндекса должен содержать `dkim=pass`. Затем письмо разбирается, копия сохраняется в PostgreSQL на 7 дней, а **само письмо переносится в «Обработано»** (одной командой `UID MOVE` на папку за проход). Из «Обработано» письма удаляются раз в неделю, в воскресенье в 12:00, после недельной сводки (см. ниже).
-     - Вакансий 0 (вероятно, сменился шаблон) — письмо переносится в «Не разобрано», в служебный чат уходит сообщение.
-     - Проверка DKIM не пройдена — письмо остаётся во «Входящих», в служебный чат уходит сообщение.
-     - **Авито: про вакансии ли письмо** (с 1.3.0). Тема «N новых объявлений» бывает и у подборок недвижимости или услуг. Признаки вакансий: «ваканси» в теме, подпись автопоиска «"Запрос" → Вакансии», ссылка (в том числе внутри редиректа) с `vakansii` в пути. Признаки другого раздела: подпись «→ <раздел>» или ссылка `/all/<раздел>`. Письмо с темой рассылки, но про другой раздел — `ignored`, остаётся во «Входящих». Письмо Авито с **любой другой темой**, где есть признак вакансий и хотя бы одна карточка, разбирается как рассылка (польз.: «вам новая вакансия найдена и там одна — тоже присылать»).
-     - **Уведомление hh.ru или сообщение Авито** (`HH_NOTICES`, с 2026-12-24): просмотры резюме (сводка за день и моментальные), приглашение, отказ, сообщение в чате hh; с 1.3.0 — «Вам пришло новое сообщение» Авито (`avito_chat`: объявление, кто написал, текст, «ещё N»; приходят все сообщения, работа это или личное — не различается). Вид определяется по теме, у «Ответ на ваш отклик» и «Ответ на Ваше резюме» (письмо работодателя с `*.hh.ru`) — ещё и по тексту. Кнопка Авито ведёт на `https://www.avito.ru/profile/messenger`: ссылки из письма содержат параметры входа в профиль. Проверяется DKIM (поддельное «приглашение» — это фишинг), копия идёт в БД, письмо переносится в «Обработано», статус `notice`. Алерт собирается из копии при отправке, поэтому Telegram может быть недоступен — уведомление уйдёт в следующем проходе.
-     - **Любое другое письмо hh.ru/Avito** (реклама, «Новый вход», поздравления). Статус `ignored`: письмо не разбирается и остаётся во «Входящих».
-   - Новые вакансии сохраняются как `new`, основной процесс будит фильтр (SIGUSR1) и ждёт его решения до 30 с (`FILTER_WAIT`). Не успел — вакансии уйдут в следующем проходе; без фильтра в чат не уходит ничего.
-   - Папка «Обработано» (`IMAP_CLEANUP_FOLDERS`) читается только при историческом импорте, до входящих: старые письма попадают в базу без алертов, их названия считаются уже присланными. Сами письма остаются там до недельной чистки.
-4. В канал уходит «📬 Новые письма: N · Авито N · hh.ru N», без деталей (`NEW_MAIL_ALERTS`). Уведомления hh в это число не входят: у них свои алерты.
-5. **Уведомления hh** — отдельными сообщениями, до вакансий:
-   - 👀 «Резюме посмотрели: 3 · за день» + список компаний в цитате, кнопка «Кто смотрел» (без звука); моментальный просмотр — «Резюме посмотрел работодатель» + компания (без звука);
-   - 🎉 «Приглашение от работодателя» + вакансия, компания, текст приглашения в цитате (со звуком);
-   - ✖️ «Отказ по отклику» + вакансия, компания (без звука);
-   - 💬 «Сообщение от работодателя» + компания, текст в цитате, кнопка «Открыть чат» (со звуком).
-   - Образцов этих писем не было: разбор по общим признакам (ссылки hh.ru `/employer/`, `/vacancy/`, чат, отклики, история просмотров). Не нашлось деталей — в алерте тема письма. Кнопка ведёт только на `hh.ru`/`*.hh.ru` и без параметров ссылки (там бывают токены автовхода).
-6. **Алерты по вакансиям** — тело как раньше: название, компания, зарплата, место, кнопка «Открыть»; каждая вакансия — отдельным сообщением, сводок нет (польз. 2026-12-24). Очередь — вакансии `pending` в базе: за проход не больше `ALERT_PER_PASS` (40) с паузой `ALERT_SEND_GAP_MS` (3 с), остаток уходит в следующих проходах. Если Telegram недоступен, вакансии ждут в очереди, проход не падает. Отсеянные стоп-словами в очередь не попадают.
-   - **Когда:** сразу после разбора письма, в том же проходе: письмо пришло → разбор → фильтр стоп-слов → вакансии в чат (до 2 минут после прихода письма + до 30 с на фильтр). Расписания нет: сколько рассылок в день (hh «Новые вакансии для вас» и «Автопоиски», Авито — примерно раз в день каждая), столько и пачек. Решение польз. 2026-12-24: оставить так, не копить до фиксированного времени.
-   - **Одно сообщение на название.** Названия сравниваются без регистра, кавычек и разницы «ё/е». Одинаковые названия в разных городах или по разным адресам склеиваются.
-   - Отправляется вакансия из Самары (`PRIORITY_CITY`). Если в Самаре такой нет — из ближайшего города: расстояние по прямой, координаты в `jobs_feed/geo.py`. Город не из таблицы считается самым дальним.
-   - Название, по которому уже был алерт, больше не присылается (`TITLE_REPEAT_DAYS=0` — никогда; N — не чаще раза в N дней). Исключение одно: раньше ушла вакансия не из Самары, а теперь пришла самарская с тем же названием — она уходит один раз.
-   - Город карточки берётся из строки местоположения Avito («Тольятти, ул. …»), из пути ссылки (`avito.ru/syzran/…`) или из «Адрес:» текстового письма hh. Иначе подставляется `DEFAULT_CITY` (Самара): все сохранённые поиски настроены на Самару, и «м. Алабинская» — это Самара.
-   - **Стоп-слова** для Авито и hh.ru применяет процесс-фильтр по файлу `STOP_WORDS_FILE` (в образе `/app/stop-words.txt` = `stop-words.txt` из репо, два раздела по алфавиту: 50 профессий пользователя — Грузчик, Продавец, Менеджер, Повар… — и с 2026-12-24 раздел `[компании]`: МТС, МегаФон, Сбербанк, Магнит, Пятёрочка, ВТБ, Ozon, Wildberries, Яндекс и другие крупные; файла нет — тот же список из `jobs_feed/filters.py`). Файл перечитывается при изменении без перезапуска; можно подменить томом. Вакансия со стоп-словом в названии или в тексте карточки письма (Авито: зарплата, дата, место; hh: зарплата, компания; текстовое приглашение hh — только название, компания, адрес) в чат не идёт и сохраняется как `skipped` с пометкой «стоп-слово: Грузчик». Профессия ищется и внутри других слов, окончание любое: «Мойщик» ловит «Посудомойщик», «Продавец» — «продавца», «Ночной» — «ночная». Компания — только с начала слова, иначе «Лента» ловила бы «клиентов» (побочный эффект: «Магнит» ловит и «Магнитогорск»). При нескольких совпадениях в пометку идёт самое длинное («Разнорабочие» → Разнорабочий, «Сбербанк» → Сбербанк). Регистр и «ё/е» не важны. Если в письме все новые вакансии отсеяны, «📬 Новые письма» по нему не приходит. Пустой `STOP_WORDS_FILE=` выключает фильтр (всё уходит в чат).
-   - Если Telegram недоступен, вакансия остаётся в очереди до следующего прохода.
+Reads the vacancy emails of **hh.ru** and **Avito** from a Yandex mailbox and sends every new vacancy to a Telegram channel: title, company, salary, place and an "Open" button.
 
-7. **Неделя** (`WEEKLY_REPORT`, по умолчанию `sun 10:00` по Самаре, `REPORT_TZ`):
-   - 10:00 — сводка hh: просмотры резюме (сумма по сводкам, моментальные, компании), приглашения (вакансия — компания), отказы и сообщения числом;
-   - следом — сводка вакансий за неделю: всего, Авито / hh.ru, число названий, отсеяно стоп-словами, затем строки «Библиотекарь — 4 (Авито 2 · hh.ru 2): адреса» по убыванию. Одна вакансия из разных писем считается один раз (по ID на сайте, без ID — по названию, месту и зарплате). Длинная сводка делится на несколько сообщений;
-   - под сводкой вакансий — **обычная кнопка-ссылка «🚫 Стоп-слова»** (польз. 2026-12-24: не отдельный алерт и не интерактивная кнопка — бот нажатия не обрабатывает). Она открывает текстовый файл: итоги недели по алфавиту («Грузчик — 5 (Авито 3 · hh.ru 2)») и весь действующий список — профессии и компании. Итоги считаются при отправке сводки и хранятся в `service_state` (`weekly_stop_word_counts`), список читается из `STOP_WORDS_FILE` при каждом открытии. Кнопка есть, только если задан `STOP_WORDS_URL`;
-   - в 12:00, через 2 часа после сводки (`PROCESSED_PURGE_DELAY_MIN`, 120), — чистка «Обработано»: удаляются письма hh/Avito, чей `Message-ID` есть в базе, затем они же из «Удалённых» (`IMAP_TRASH_CLEANUP`). Беззвучный алерт «🧹 Чистка «Обработано» · удалено писем: N» с разбивкой по источникам;
-   - первый запуск сводку за прошлую неделю не шлёт; если сервис лежал в воскресенье, сводка уйдёт при первом проходе после запуска. `WEEKLY_REPORT=off` — ни сводок, ни чистки.
+Both job sites are Russian, so the messages are in Russian. It is built for one person looking for a job in one city (Samara by default, any city can be set).
 
-Дубли одного объявления определяются по ID на сайте: hh.ru — `/vacancy/<id>`, Avito — параметр `itemId` ссылки. Фильтра по зарплате нет: зарплата только показывается.
+- one message per title: the same vacancy in several emails or cities comes once, from your city or the nearest one;
+- **stop words**: professions and big companies you don't want (`stop-words.txt`, read again on change);
+- hh.ru notices as their own messages: who viewed your CV, invitations, refusals, employer chat; Avito messages;
+- a weekly report on Sunday, then the processed emails are deleted from the mailbox (a copy stays in PostgreSQL for 7 days);
+- the sender is checked by DKIM, so a fake "invitation" is not sent to you;
+- three IMAP addresses of Yandex are tried one by one, Telegram outages are waited out with a queue in the database;
+- `/status`, `/health` and Prometheus `/metrics`.
 
-**Исторический импорт.** Пока в таблице `service_state` нет отметки `history_import_done`, все письма сохраняются без алертов, их названия запоминаются как уже присланные, а в служебный чат уходит одна сводка. Отметка ставится только после полного прохода по почте. Если проход оборвался, следующий продолжит импорт тоже без алертов.
+<a id="en-need"></a>
+## 📦 What you need
 
-## Служебное
+- a Yandex mailbox with IMAP on and an **app password** (Yandex ID → Security → App passwords → Mail);
+- saved searches on hh.ru and Avito that send emails to that mailbox;
+- a Telegram bot from [@BotFather](https://t.me/BotFather), an admin of your channel (or a chat with it);
+- PostgreSQL: the compose file, the `run` steps and Quadlet bring their own; or use yours;
+- one of: Docker with the compose plugin, Podman 4.4+, or Python 3.11+ with systemd.
 
-- Страница статуса (только во внутренней сети): `curl <адрес>:8080/status` (JSON со счётчиками), `/health` (200 или 503).
-- Метрики Prometheus (с 1.1.0): `curl <адрес>:8080/metrics`. Для дашборда Grafana: графики из Prometheus + таблицы вакансий из PostgreSQL через роль только для чтения `jobfeed_grafana`.
-- Healthcheck: `python -m jobs_feed healthcheck`. Сервис healthy, пока последний успешный проход (БД + Telegram) был не больше 15 минут назад (`HEALTH_MAX_AGE`). С 1.2.0 проход без связи с IMAP тоже считается успешным: потеря связи с почтой не делает контейнер unhealthy. Об unhealthy сообщает внешний мониторинг контейнеров.
-- Метрики 1.2.0: `jobfeed_imap_host_up{host}`, `jobfeed_imap_offline`, `jobfeed_last_mail_timestamp_seconds`, `jobfeed_emails_deleted_total`, `jobfeed_trash_deleted_total`, `jobfeed_alerts_duplicate_total`, `jobfeed_alerts_excluded_total`, `jobfeed_notices_sent_total`, `jobfeed_db_titles_sent`, `jobfeed_filter_up`, `jobfeed_filter_restarts_total`, `jobfeed_db_alerts{state="new"}` (ждут фильтра). В `/status` есть блоки `imap` (статус каждого адреса) и `filter`.
-- Служебный чат (необязательно): `TG_BOT_TOKEN`/`TG_CHAT_ID`/`HOST_LABEL`.
-- Журнал: `podman logs -f <контейнер>` (или `journalctl -u <юнит>` для Quadlet).
-- Проверить ящик без изменений (без БД, переносов и Telegram):
-  `podman run --rm --env-file jobs-feed.env localhost/jobs-feed:<версия> dry-run`
-  **Команду `dry-run` указывать обязательно.** Без аргумента образ запускает рабочий цикл (`run`).
-- Команды: `run` (цикл, статус и процесс-фильтр), `filter` (процесс-фильтр; обычно его запускает `run`), `once` (один проход без фильтра), `dry-run`, `healthcheck`.
+<a id="en-settings-file"></a>
+## ⚙️ 1. Settings
 
-## Развёртывание
+```sh
+git clone https://github.com/play4cake/jobs-feed && cd jobs-feed
+cp .env.example .env && chmod 600 .env && nano .env
+```
 
-- Сборка на целевом хосте: `podman build -t localhost/jobs-feed:<версия> .` (нужны `jobs_feed/`, `tests/`, `requirements.txt`, `Containerfile`, `stop-words.txt`; без `samples/` и `.env`). Тесты прогоняются при сборке: упали — образ не собирается.
-- Новая версия: поднять `__version__` в `jobs_feed/__init__.py`, пересобрать образ, перезапустить контейнер.
-- Первая установка: создать базу и роль в PostgreSQL, заполнить env-файл (права 600), запустить `dry-run`, затем `run`. Схема создаётся при первом проходе.
-- Контейнер: ReadOnly, `USER 65534`, без capabilities, около 256 МБ памяти.
+Fill in the first block (mailbox, bot, chat) and set one password for the database in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Everything else has a default, see [All settings](#en-all-settings).
 
-Настройки (env) — см. `jobs_feed/config.py`:
+Before the first real start, look at the mailbox without changing anything (no database writes, no moves, no Telegram). Each way below shows how. **Always give the `dry-run` command**: without a command the image starts the real loop (`run`).
 
-- IMAP: `IMAP_HOSTS` (через запятую; если не задан — `IMAP_HOST` плюс три адреса Яндекса), `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_TIMEOUT` (30), `IMAP_HOST_GAP` (10), `IMAP_RETRY_ATTEMPTS` (5), `IMAP_RETRY_DELAY` (60).
-- Папки: `IMAP_MAILBOX` (INBOX), `IMAP_DONE_FOLDER` / `IMAP_CLEANUP_FOLDERS` («Обработано»), `IMAP_FAILED_FOLDER` («Не разобрано»), `IMAP_TRASH_CLEANUP` (1). Отбор писем: `IMAP_SENDERS`, `ALERT_SUBJECTS`.
-- База и Telegram: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_API_URL`.
-- Алерты: `DEFAULT_CITY`, `PRIORITY_CITY` (старое `FILTER_CITY` понимается так же), `TITLE_REPEAT_DAYS` (0), `RAW_RETENTION_DAYS` (7), `NEW_MAIL_ALERTS` (1), `STOP_WORDS_FILE` (/app/stop-words.txt), `FILTER_INTERVAL` (10), `FILTER_WAIT` (30), `HH_NOTICES` (views_daily,views,invite,reject,chat,avito_chat; пусто — выключено), `CONNECTION_ALERTS` (main), `STARTUP_ALERTS` (main), `ALERT_PER_PASS` (40), `ALERT_SEND_GAP_MS` (3000), `STOP_WORDS_URL` (пусто — без кнопки).
-- `STOP_WORDS_URL` — публичная https-ссылка вида `https://<домен>/<случайный токен ≥20 символов>/stop-words.txt`. jobs-feed отдаёт этот путь на своём HTTP-порту (`STATUS_ADDR`), `Cache-Control: no-store`. **На обратном прокси наружу открывать только этот путь**, а `/status`, `/metrics` и `/health` — нет. Токен генерировать при выкатке и держать вместе с остальными секретами стека.
-- Неделя: `WEEKLY_REPORT` (sun 10:00 / off), `PROCESSED_PURGE_DELAY_MIN` (120), `REPORT_TZ` (Europe/Samara; в alpine нет tzdata — тогда фиксированный UTC+4).
-- Служебное: `POLL_INTERVAL` (120), `HEALTH_MAX_AGE`, `STATUS_ADDR`.
+<a id="en-compose"></a>
+## 🐳 2a. Docker compose
 
-## Разработка
+```sh
+docker compose run --rm jobs-feed dry-run       # look at the mailbox, change nothing
+docker compose up -d --build                    # PostgreSQL + the service
+docker compose logs -f jobs-feed
+curl -s http://127.0.0.1:8080/health
+```
 
-Тесты запускаются из корня командой `python3 -m unittest` (список тестов — `python3 -m unittest -v`). `tests/test_samples.py` проверяет реальные письма из локальной `samples/` и без неё пропускается. Зависимость одна: `psycopg[binary]` (`requirements.txt`).
+The service gets no rights at all: a read-only root file system, no capabilities, 256 MB of memory. Everything it keeps is in PostgreSQL. `/status`, `/health` and `/metrics` are published only on `127.0.0.1:8080`.
 
-История изменений — [CHANGELOG.md](CHANGELOG.md). Удалённого Git-репозитория нет. Секреты, письма и базы исключены через `.gitignore`.
+Your own stop words without a rebuild: uncomment the `volumes:` line of `jobs-feed` in `compose.yaml`.
+
+<a id="en-docker-run"></a>
+## 🐳 2b. docker run
+
+The same without compose:
+
+```sh
+docker build -t jobs-feed -f Containerfile .
+docker network create jobs-feed
+docker run -d --name jobs-feed-postgres --network jobs-feed --network-alias postgres \
+  --env-file .env -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m --restart unless-stopped \
+  --health-cmd 'pg_isready -h 127.0.0.1' --health-interval 10s docker.io/library/postgres:18-alpine
+docker run --rm --network jobs-feed --env-file .env jobs-feed dry-run
+docker run -d --name jobs-feed --network jobs-feed --env-file .env -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 64 \
+  --health-cmd 'python -m jobs_feed healthcheck' --health-interval 30s --health-start-period 60s \
+  --restart unless-stopped jobs-feed
+```
+
+The database container reads only `POSTGRES_*` from `.env`, but it gets the whole file. If you don't want the mail password and the bot token there, pass `-e POSTGRES_DB=… -e POSTGRES_USER=… -e POSTGRES_PASSWORD=…` instead of `--env-file .env` for it.
+
+<a id="en-podman-run"></a>
+## 🦭 2c. podman run
+
+The same commands work with `podman` in place of `docker`; the image is `localhost/jobs-feed`:
+
+```sh
+podman build -t localhost/jobs-feed .
+podman network create jobs-feed
+podman run -d --name jobs-feed-postgres --network jobs-feed --network-alias postgres \
+  --env-file .env -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m \
+  --health-cmd 'pg_isready -h 127.0.0.1' docker.io/library/postgres:18-alpine
+podman run --rm --network jobs-feed --env-file .env localhost/jobs-feed dry-run
+podman run -d --name jobs-feed --network jobs-feed --env-file .env -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 64 \
+  --health-cmd 'python -m jobs_feed healthcheck' localhost/jobs-feed
+```
+
+Containers started by `podman run` don't come back after a reboot: for that use Quadlet (2e).
+
+If `jobs-feed` can't find `postgres` (`failed to resolve host 'postgres'` or a timeout), a firewall drops traffic inside the Podman network: often ufw with Docker on the same host. Put both containers in one pod instead, then the database is on `127.0.0.1`:
+
+```sh
+podman pod create --name jobs-feed-pod -p 127.0.0.1:8080:8080
+podman run -d --name jobs-feed-postgres --pod jobs-feed-pod --env-file .env \
+  -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m docker.io/library/postgres:18-alpine
+# in .env: DATABASE_URL=postgresql://jobsfeed:<password>@127.0.0.1:5432/jobsfeed
+podman run -d --name jobs-feed --pod jobs-feed-pod --env-file .env --read-only --cap-drop ALL localhost/jobs-feed
+```
+
+<a id="en-podman-compose"></a>
+## 🦭 2d. podman compose
+
+The same `compose.yaml`, through `podman compose` (it runs `docker-compose` or `podman-compose`, whichever is installed):
+
+```sh
+podman compose run --rm jobs-feed dry-run
+podman compose up -d --build
+```
+
+With `docker-compose` as the provider, turn on the Podman socket first: `systemctl enable --now podman.socket` (or `systemctl --user …` for rootless).
+
+<a id="en-quadlet"></a>
+## 🦭 2e. Podman Quadlet
+
+systemd units for rootful Podman, in `deploy/quadlet/`: the network, PostgreSQL and the service.
+
+```sh
+podman build -t localhost/jobs-feed .
+install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env
+install -m 644 deploy/quadlet/jobs-feed.network deploy/quadlet/jobs-feed-postgres.container \
+  deploy/quadlet/jobs-feed.container /etc/containers/systemd/
+systemctl daemon-reload
+systemctl start jobs-feed-postgres
+podman run --rm --network jobs-feed --env-file /etc/jobs-feed.env localhost/jobs-feed dry-run
+systemctl start jobs-feed
+journalctl -u jobs-feed -f
+```
+
+With your own PostgreSQL, skip `jobs-feed-postgres.container` and remove its two lines in `jobs-feed.container`.
+
+<a id="en-systemd"></a>
+## 🧩 2f. Without containers (systemd)
+
+A Python venv and one unit, `deploy/systemd/jobs-feed.service`. PostgreSQL is yours (see below).
+
+```sh
+sudo install -d /opt/jobs-feed && sudo cp -r jobs_feed stop-words.txt requirements.txt /opt/jobs-feed/
+sudo python3 -m venv /opt/jobs-feed/venv
+sudo /opt/jobs-feed/venv/bin/pip install -r /opt/jobs-feed/requirements.txt
+sudo install -m 600 .env.example /etc/jobs-feed.env && sudo nano /etc/jobs-feed.env    # DATABASE_URL -> your PostgreSQL
+sudo install -m 644 deploy/systemd/jobs-feed.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemd-run --pipe --wait --collect -p DynamicUser=yes -p EnvironmentFile=/etc/jobs-feed.env \
+  -p WorkingDirectory=/opt/jobs-feed /opt/jobs-feed/venv/bin/python -m jobs_feed dry-run
+sudo systemctl enable --now jobs-feed
+journalctl -u jobs-feed -f
+```
+
+The unit runs under a user systemd makes for it (`DynamicUser=yes`), with no capabilities and a read-only system. The status page is on `127.0.0.1:8080`.
+
+<a id="en-own-db"></a>
+## 🐘 Your own PostgreSQL
+
+A database and a role only for jobs-feed; the tables are made on the first pass.
+
+```sql
+CREATE ROLE jobsfeed LOGIN PASSWORD 'change-me';
+CREATE DATABASE jobsfeed OWNER jobsfeed;
+```
+
+Then `DATABASE_URL=postgresql://jobsfeed:change-me@<host>:5432/jobsfeed`. With compose, start only the service: `docker compose up -d --no-deps jobs-feed`. For Grafana, make a separate read-only role.
+
+<a id="en-status"></a>
+## 🔍 Status and metrics
+
+- `curl 127.0.0.1:8080/status`: JSON with counters, the state of every IMAP address and of the filter;
+- `/health`: 200 or 503. Healthy while the last successful pass (database + Telegram) is at most 15 minutes old (`HEALTH_MAX_AGE`). A pass without IMAP still counts: a mail outage does not make the service unhealthy;
+- `/metrics`: Prometheus, all named `jobfeed_*`.
+
+Keep this port on a private network. If you use `STOP_WORDS_URL`, open only that one path on your reverse proxy.
+
+<a id="en-commands"></a>
+## 🛠️ Commands
+
+| Command | What it does |
+|---|---|
+| `run` | the loop, the status page and the stop-word filter (the default) |
+| `dry-run` | look at the mailbox: no database, no moves, no Telegram |
+| `once` | one pass, without the filter |
+| `filter` | the stop-word filter alone (`run` starts it by itself) |
+| `healthcheck` | exit 0 if the running service is healthy |
+
+In a container: `docker exec jobs-feed python -m jobs_feed <command>`; without containers: `/opt/jobs-feed/venv/bin/python -m jobs_feed <command>`.
+
+<a id="en-all-settings"></a>
+## 🧾 All settings
+
+All of them are in [.env.example](.env.example) with comments; the code is `jobs_feed/config.py`.
+
+| Group | Settings |
+|---|---|
+| Required | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
+| Service chat | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: failures go there (otherwise only to the log) |
+| Cities | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 = never again) |
+| Filter | `STOP_WORDS_FILE` (empty = off), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
+| Messages | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |
+| Week | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ`, `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
+| IMAP | `IMAP_HOSTS`, `IMAP_PORT`, `IMAP_TIMEOUT`, `IMAP_HOST_GAP`, `IMAP_RETRY_ATTEMPTS`, `IMAP_RETRY_DELAY`, folders, `IMAP_SENDERS`, `ALERT_SUBJECTS` |
+| Queue | `POLL_INTERVAL`, `ALERT_PER_PASS`, `ALERT_SEND_GAP_MS`, `RAW_RETENTION_DAYS` |
+| Service | `STATUS_ADDR`, `HEALTH_MAX_AGE`, `TELEGRAM_API_URL` |
+
+<a id="en-safety"></a>
+## 🔒 Safety
+
+- The settings file holds the mail password and the bot token: `chmod 600`, never in git (`.gitignore` has it).
+- Only emails from hh.ru and Avito with `dkim=pass` from the Yandex server are taken as alerts and notices. Buttons go only to `hh.ru` / `avito.ru` and never carry the auto-login parameters of the emails.
+- The container is read-only, without capabilities, as user 65534; the unit without containers runs as a dynamic user with a read-only system.
+- The status port gives counters and vacancy titles, no secrets, but keep it private anyway.
+
+<a id="en-tests"></a>
+## 🧪 Tests
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m unittest
+```
+
+They also run during the image build: if they fail, there is no image. `tests/test_samples.py` checks real emails from a local `samples/` folder and is skipped without it. The history of changes is in [CHANGELOG.md](CHANGELOG.md) (in Russian).
+
+<a id="en-license"></a>
+## 📄 License
+
+[MIT](LICENSE).
+
+<p align="right"><a href="#contents">⬆️ Contents</a></p>
+
+<a id="russian"></a>
+
+# 💼 jobs-feed
+
+Разбирает письма-рассылки вакансий **hh.ru** и **Авито** из почтового ящика Яндекса и присылает каждую новую вакансию в Telegram-канал: название, компания, зарплата, место и кнопка «Открыть».
+
+Сделан для одного человека, который ищет работу в одном городе (по умолчанию Самара, город настраивается).
+
+- одно сообщение на название: одна и та же вакансия из разных писем и городов приходит один раз, из вашего города или ближайшего;
+- **стоп-слова**: профессии и крупные компании, которые не нужны (`stop-words.txt`, перечитывается при изменении);
+- уведомления hh.ru отдельными сообщениями: кто смотрел резюме, приглашения, отказы, чат с работодателем; сообщения Авито;
+- недельная сводка в воскресенье, после неё обработанные письма удаляются из ящика (копия в PostgreSQL 7 дней);
+- отправитель проверяется по DKIM: поддельное «приглашение» не придёт;
+- три адреса IMAP Яндекса по очереди; если Telegram недоступен, вакансии ждут в очереди в базе;
+- `/status`, `/health` и `/metrics` для Prometheus.
+
+<a id="ru-need"></a>
+## 📦 Что нужно
+
+- ящик Яндекса с включённым IMAP и **паролем приложения** (Яндекс ID → Безопасность → Пароли приложений → Почта);
+- сохранённые поиски на hh.ru и Авито, которые присылают письма в этот ящик;
+- бот Telegram от [@BotFather](https://t.me/BotFather), администратор вашего канала (или чат с ним);
+- PostgreSQL: compose-файл, команды `run` и Quadlet поднимают свой, можно и свой;
+- одно из: Docker с плагином compose, Podman 4.4+ или Python 3.11+ с systemd.
+
+<a id="ru-settings-file"></a>
+## ⚙️ 1. Настройки
+
+```sh
+git clone https://github.com/play4cake/jobs-feed && cd jobs-feed
+cp .env.example .env && chmod 600 .env && nano .env
+```
+
+Заполните первый блок (ящик, бот, чат) и задайте один пароль базы в `POSTGRES_PASSWORD` и в `DATABASE_URL`. У остального есть значения по умолчанию, см. [Все настройки](#ru-all-settings).
+
+Перед первым настоящим запуском посмотрите ящик без изменений (без записи в базу, переносов и Telegram), в каждом способе ниже показано как. **Команду `dry-run` указывайте обязательно**: без команды образ запускает рабочий цикл (`run`).
+
+<a id="ru-compose"></a>
+## 🐳 2а. Docker compose
+
+```sh
+docker compose run --rm jobs-feed dry-run       # посмотреть ящик, ничего не менять
+docker compose up -d --build                    # PostgreSQL + сервис
+docker compose logs -f jobs-feed
+curl -s http://127.0.0.1:8080/health
+```
+
+У сервиса нет никаких прав: корневая файловая система только для чтения, без capabilities, 256 МБ памяти. Всё, что он хранит, лежит в PostgreSQL. `/status`, `/health` и `/metrics` опубликованы только на `127.0.0.1:8080`.
+
+Свои стоп-слова без пересборки: раскомментируйте строку `volumes:` у `jobs-feed` в `compose.yaml`.
+
+<a id="ru-docker-run"></a>
+## 🐳 2б. docker run
+
+То же без compose:
+
+```sh
+docker build -t jobs-feed -f Containerfile .
+docker network create jobs-feed
+docker run -d --name jobs-feed-postgres --network jobs-feed --network-alias postgres \
+  --env-file .env -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m --restart unless-stopped \
+  --health-cmd 'pg_isready -h 127.0.0.1' --health-interval 10s docker.io/library/postgres:18-alpine
+docker run --rm --network jobs-feed --env-file .env jobs-feed dry-run
+docker run -d --name jobs-feed --network jobs-feed --env-file .env -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 64 \
+  --health-cmd 'python -m jobs_feed healthcheck' --health-interval 30s --health-start-period 60s \
+  --restart unless-stopped jobs-feed
+```
+
+Контейнер базы читает из `.env` только `POSTGRES_*`, но получает весь файл. Если не хотите отдавать ему пароль почты и токен бота, передайте ему `-e POSTGRES_DB=… -e POSTGRES_USER=… -e POSTGRES_PASSWORD=…` вместо `--env-file .env`.
+
+<a id="ru-podman-run"></a>
+## 🦭 2в. podman run
+
+Те же команды работают с `podman` вместо `docker`, образ — `localhost/jobs-feed`:
+
+```sh
+podman build -t localhost/jobs-feed .
+podman network create jobs-feed
+podman run -d --name jobs-feed-postgres --network jobs-feed --network-alias postgres \
+  --env-file .env -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m \
+  --health-cmd 'pg_isready -h 127.0.0.1' docker.io/library/postgres:18-alpine
+podman run --rm --network jobs-feed --env-file .env localhost/jobs-feed dry-run
+podman run -d --name jobs-feed --network jobs-feed --env-file .env -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 64 \
+  --health-cmd 'python -m jobs_feed healthcheck' localhost/jobs-feed
+```
+
+Контейнеры из `podman run` после перезагрузки сами не поднимутся: для этого есть Quadlet (2д).
+
+Если `jobs-feed` не находит `postgres` (`failed to resolve host 'postgres'` или таймаут), трафик внутри сети Podman режет файрвол: часто это ufw рядом с Docker на том же хосте. Тогда положите оба контейнера в один pod, база будет на `127.0.0.1`:
+
+```sh
+podman pod create --name jobs-feed-pod -p 127.0.0.1:8080:8080
+podman run -d --name jobs-feed-postgres --pod jobs-feed-pod --env-file .env \
+  -v jobs-feed-pgdata:/var/lib/postgresql --shm-size 128m docker.io/library/postgres:18-alpine
+# в .env: DATABASE_URL=postgresql://jobsfeed:<пароль>@127.0.0.1:5432/jobsfeed
+podman run -d --name jobs-feed --pod jobs-feed-pod --env-file .env --read-only --cap-drop ALL localhost/jobs-feed
+```
+
+<a id="ru-podman-compose"></a>
+## 🦭 2г. podman compose
+
+Тот же `compose.yaml` через `podman compose` (он вызывает `docker-compose` или `podman-compose`, что установлено):
+
+```sh
+podman compose run --rm jobs-feed dry-run
+podman compose up -d --build
+```
+
+Если провайдер — `docker-compose`, сначала включите сокет Podman: `systemctl enable --now podman.socket` (или `systemctl --user …` без root).
+
+<a id="ru-quadlet"></a>
+## 🦭 2д. Podman Quadlet
+
+Юниты systemd для Podman с root, в `deploy/quadlet/`: сеть, PostgreSQL и сервис.
+
+```sh
+podman build -t localhost/jobs-feed .
+install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env
+install -m 644 deploy/quadlet/jobs-feed.network deploy/quadlet/jobs-feed-postgres.container \
+  deploy/quadlet/jobs-feed.container /etc/containers/systemd/
+systemctl daemon-reload
+systemctl start jobs-feed-postgres
+podman run --rm --network jobs-feed --env-file /etc/jobs-feed.env localhost/jobs-feed dry-run
+systemctl start jobs-feed
+journalctl -u jobs-feed -f
+```
+
+Со своим PostgreSQL пропустите `jobs-feed-postgres.container` и уберите две строки про него в `jobs-feed.container`.
+
+<a id="ru-systemd"></a>
+## 🧩 2е. Без контейнеров (systemd)
+
+Python venv и один юнит, `deploy/systemd/jobs-feed.service`. PostgreSQL ваш (см. ниже).
+
+```sh
+sudo install -d /opt/jobs-feed && sudo cp -r jobs_feed stop-words.txt requirements.txt /opt/jobs-feed/
+sudo python3 -m venv /opt/jobs-feed/venv
+sudo /opt/jobs-feed/venv/bin/pip install -r /opt/jobs-feed/requirements.txt
+sudo install -m 600 .env.example /etc/jobs-feed.env && sudo nano /etc/jobs-feed.env    # DATABASE_URL -> ваш PostgreSQL
+sudo install -m 644 deploy/systemd/jobs-feed.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemd-run --pipe --wait --collect -p DynamicUser=yes -p EnvironmentFile=/etc/jobs-feed.env \
+  -p WorkingDirectory=/opt/jobs-feed /opt/jobs-feed/venv/bin/python -m jobs_feed dry-run
+sudo systemctl enable --now jobs-feed
+journalctl -u jobs-feed -f
+```
+
+Юнит работает от пользователя, которого создаёт systemd (`DynamicUser=yes`), без capabilities, система для него только для чтения. Страница статуса — на `127.0.0.1:8080`.
+
+<a id="ru-own-db"></a>
+## 🐘 Свой PostgreSQL
+
+Отдельная база и роль только для jobs-feed; таблицы создаются при первом проходе.
+
+```sql
+CREATE ROLE jobsfeed LOGIN PASSWORD 'change-me';
+CREATE DATABASE jobsfeed OWNER jobsfeed;
+```
+
+Затем `DATABASE_URL=postgresql://jobsfeed:change-me@<хост>:5432/jobsfeed`. С compose запускайте только сервис: `docker compose up -d --no-deps jobs-feed`. Для Grafana сделайте отдельную роль только для чтения.
+
+<a id="ru-status"></a>
+## 🔍 Статус и метрики
+
+- `curl 127.0.0.1:8080/status`: JSON со счётчиками, статусом каждого адреса IMAP и фильтра;
+- `/health`: 200 или 503. Сервис healthy, пока последний успешный проход (база + Telegram) был не больше 15 минут назад (`HEALTH_MAX_AGE`). Проход без IMAP тоже считается: сбой почты не делает сервис unhealthy;
+- `/metrics`: Prometheus, всё с префиксом `jobfeed_*`.
+
+Порт держите во внутренней сети. Если задан `STOP_WORDS_URL`, на обратном прокси наружу открывайте только этот путь.
+
+<a id="ru-commands"></a>
+## 🛠️ Команды
+
+| Команда | Что делает |
+|---|---|
+| `run` | цикл, страница статуса и фильтр стоп-слов (по умолчанию) |
+| `dry-run` | посмотреть ящик: без базы, переносов и Telegram |
+| `once` | один проход, без фильтра |
+| `filter` | только фильтр стоп-слов (`run` запускает его сам) |
+| `healthcheck` | код 0, если работающий сервис healthy |
+
+В контейнере: `docker exec jobs-feed python -m jobs_feed <команда>`; без контейнеров: `/opt/jobs-feed/venv/bin/python -m jobs_feed <команда>`.
+
+<a id="ru-all-settings"></a>
+## 🧾 Все настройки
+
+Все они с комментариями в [.env.example](.env.example), код — `jobs_feed/config.py`.
+
+| Группа | Настройки |
+|---|---|
+| Обязательные | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
+| Служебный чат | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: туда идут сбои (иначе только в журнал) |
+| Города | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 — больше никогда) |
+| Фильтр | `STOP_WORDS_FILE` (пусто — выключен), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
+| Сообщения | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |
+| Неделя | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ`, `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
+| IMAP | `IMAP_HOSTS`, `IMAP_PORT`, `IMAP_TIMEOUT`, `IMAP_HOST_GAP`, `IMAP_RETRY_ATTEMPTS`, `IMAP_RETRY_DELAY`, папки, `IMAP_SENDERS`, `ALERT_SUBJECTS` |
+| Очередь | `POLL_INTERVAL`, `ALERT_PER_PASS`, `ALERT_SEND_GAP_MS`, `RAW_RETENTION_DAYS` |
+| Служебное | `STATUS_ADDR`, `HEALTH_MAX_AGE`, `TELEGRAM_API_URL` |
+
+<a id="ru-how"></a>
+## ⚙️ Как работает
+
+В контейнере (или юните) два процесса: основной (почта, алерты, расписание, страница статуса) и **процесс-фильтр стоп-слов** (`python -m jobs_feed filter`). Основной запускает фильтр сам и перезапускает через 10 с, если тот упал; фильтр лежит дольше минуты — сервис unhealthy.
+
+**При запуске** основной процесс входит в каждый адрес IMAP по очереди с паузой 10 с и присылает беззвучное «🚀 jobs-feed запущен · почта 3/3» со статусом каждого адреса и фильтра.
+
+Раз в 2 минуты (`POLL_INTERVAL`) — один проход:
+
+1. Из базы удаляются копии писем (`.eml`) старше 7 дней (`RAW_RETENTION_DAYS`). Вакансии, метаданные писем и ключи дублей остаются.
+2. **Связь с IMAP.** Три адреса одного ящика (`IMAP_HOSTS`: `imap.yandex.ru`, `imap.ya.ru`, `imap.yandex.com`) проверяются по очереди: пауза 10 с (`IMAP_HOST_GAP`), таймаут 30 с (`IMAP_TIMEOUT`). Не отвечает ни один — повтор через 60 с до 5 раз (`IMAP_RETRY_DELAY`, `IMAP_RETRY_ATTEMPTS`). Адрес снова отвечает — беззвучное «🟢 Почта снова на связи · не было N мин»; куда — задаёт `CONNECTION_ALERTS`.
+3. **Почта** — через первый доступный адрес; если соединение сорвалось посреди работы, проход продолжается через следующий, обработка идемпотентна.
+   - **Рассылка вакансий** («подходящие вакансии» у hh.ru, «новые объявления» у Авито, `ALERT_SUBJECTS`): верхний `Authentication-Results` сервера Яндекса должен содержать `dkim=pass`; письмо разбирается, копия идёт в базу, письмо переносится в «Обработано».
+   - Вакансий 0 (сменился шаблон) — письмо в «Не разобрано», сообщение в служебный чат. DKIM не пройден — письмо остаётся во «Входящих», сообщение в служебный чат.
+   - **Авито не про вакансии**: тема «N новых объявлений» бывает и у недвижимости. Признаки вакансий — «ваканси» в теме, подпись автопоиска «→ Вакансии», `vakansii` в ссылке. Другой раздел — `ignored`.
+   - **Уведомления hh.ru и сообщения Авито** (`HH_NOTICES`): просмотры резюме, приглашение, отказ, чат, «Вам пришло новое сообщение» Авито. Проверяется DKIM, копия в базу, статус `notice`.
+   - Любое другое письмо hh.ru/Авито (реклама, «Новый вход») — `ignored`, остаётся во «Входящих».
+   - Новые вакансии сохраняются как `new`; основной процесс будит фильтр и ждёт его до 30 с (`FILTER_WAIT`).
+4. «📬 Новые письма: N · Авито N · hh.ru N» без деталей (`NEW_MAIL_ALERTS`).
+5. **Уведомления hh**: 👀 просмотры (сводка за день и моментальные, без звука), 🎉 приглашение (со звуком), ✖️ отказ (без звука), 💬 сообщение работодателя (со звуком). Кнопки ведут только на `hh.ru` и без параметров ссылки (там бывают токены автовхода).
+6. **Вакансии** — каждая отдельным сообщением, сразу после разбора письма. Очередь — вакансии `pending` в базе: за проход не больше `ALERT_PER_PASS` (40) с паузой `ALERT_SEND_GAP_MS` (3 с).
+   - **Одно сообщение на название** (без регистра, кавычек и разницы «ё/е»). Отправляется вакансия из `PRIORITY_CITY`, иначе из ближайшего города (координаты в `jobs_feed/geo.py`). Название, по которому уже был алерт, больше не присылается (`TITLE_REPEAT_DAYS`); исключение — пришла вакансия из вашего города, а раньше уходила из другого.
+   - **Стоп-слова** (`STOP_WORDS_FILE`, в образе `/app/stop-words.txt`): два раздела, профессии и `[компании]`. Профессия ищется и внутри слов с любым окончанием («Мойщик» ловит «Посудомойщик»), компания — только с начала слова. Отсеянная вакансия сохраняется как `skipped` с пометкой «стоп-слово: …».
+7. **Неделя** (`WEEKLY_REPORT`, по умолчанию воскресенье 10:00 по `REPORT_TZ`): сводка hh (просмотры, приглашения, отказы), сводка вакансий за неделю с кнопкой «🚫 Стоп-слова» (если задан `STOP_WORDS_URL`), через 2 часа (`PROCESSED_PURGE_DELAY_MIN`) — чистка «Обработано» и «Удалённых» от наших писем.
+
+Дубли одного объявления — по ID на сайте: hh.ru `/vacancy/<id>`, Авито — параметр `itemId`. Фильтра по зарплате нет.
+
+**Исторический импорт.** Пока в базе нет отметки `history_import_done`, письма сохраняются без алертов, их названия считаются уже присланными, в служебный чат уходит одна сводка. Отметка ставится только после полного прохода.
+
+<a id="ru-safety"></a>
+## 🔒 Безопасность
+
+- В файле настроек пароль почты и токен бота: `chmod 600`, в git его нет (`.gitignore`).
+- Алертами и уведомлениями считаются только письма hh.ru и Авито с `dkim=pass` от сервера Яндекса. Кнопки ведут только на `hh.ru` / `avito.ru` и никогда не несут параметров автовхода из писем.
+- Контейнер только для чтения, без capabilities, от пользователя 65534; юнит без контейнеров — от динамического пользователя, система для него только для чтения.
+- Порт статуса отдаёт счётчики и названия вакансий, без секретов, но всё равно держите его во внутренней сети.
+
+<a id="ru-tests"></a>
+## 🧪 Тесты
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m unittest
+```
+
+Тесты прогоняются и при сборке образа: упали — образа нет. `tests/test_samples.py` проверяет настоящие письма из локальной папки `samples/` и без неё пропускается. История изменений — [CHANGELOG.md](CHANGELOG.md).
+
+<a id="ru-license"></a>
+## 📄 Лицензия
+
+[MIT](LICENSE).
+
+<p align="right"><a href="#contents">⬆️ Содержание</a></p>
