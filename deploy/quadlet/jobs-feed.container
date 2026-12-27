@@ -1,0 +1,39 @@
+# jobs-feed for Podman (Quadlet, rootful). Install (after jobs-feed-postgres, or with your own PostgreSQL):
+#   podman build -t localhost/jobs-feed .
+#   install -m 644 deploy/quadlet/jobs-feed.network deploy/quadlet/jobs-feed.container /etc/containers/systemd/
+#   systemctl daemon-reload
+#   podman run --rm --network jobs-feed --env-file /etc/jobs-feed.env localhost/jobs-feed dry-run
+#   systemctl start jobs-feed
+# With your own PostgreSQL remove the two jobs-feed-postgres lines below.
+[Unit]
+Description=jobs-feed: hh.ru and Avito vacancies from email to Telegram
+Wants=network-online.target jobs-feed-postgres.service
+After=network-online.target jobs-feed-postgres.service
+
+[Container]
+ContainerName=jobs-feed
+Image=localhost/jobs-feed:latest
+Pull=never
+Network=jobs-feed.network
+EnvironmentFile=/etc/jobs-feed.env
+# /status, /health, /metrics: only on this host
+PublishPort=127.0.0.1:8080:8080
+# your own stop words without rebuilding the image
+#Volume=/etc/jobs-feed-stop-words.txt:/app/stop-words.txt:ro,Z
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+PodmanArgs=--memory=256m --pids-limit=64
+HealthCmd=python -m jobs_feed healthcheck
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
+LogDriver=journald
+StopTimeout=20
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

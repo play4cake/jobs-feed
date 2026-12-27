@@ -1,5 +1,15 @@
 # Журнал изменений
 
+## 2026-12-27 — способы запуска и документация (код без изменений, версия 1.3.1)
+
+- `compose.yaml` (PostgreSQL + сервис) и `.env.example`: запуск одной командой `docker compose up -d --build` или `podman compose up -d --build`.
+- Без compose: команды `docker run` и `podman run` в README, для Podman ещё вариант в одном pod (если файрвол режет трафик внутри сети Podman).
+- Podman Quadlet: `deploy/quadlet/` (сеть, PostgreSQL, сервис).
+- Без контейнеров: `deploy/systemd/jobs-feed.service` (venv в `/opt/jobs-feed`, `DynamicUser`, полный набор защит systemd).
+- README на английском и русском, лицензия MIT, `.dockerignore` (Docker не читает `.containerignore`).
+- CI на GitHub: юнит-тесты, проверка Quadlet и юнита systemd, сквозной запуск compose (сервис отвечает на `/status`, схема в базе создана). Dependabot для actions и pip.
+- Все способы проверены на тестовом ПК: Docker compose, `docker run`, `podman run`, `podman compose`, Quadlet (`-dryrun`), systemd с `DynamicUser`.
+
 ## 2026-12-24 — версия 1.3.1: «💼 ссылке» в отказе hh
 
 - В отказе hh («Посмотреть вакансию можно по этой ссылке») ссылка на вакансию подписана словом «ссылке», и алерт показывал «💼 ссылке». Подписи «ссылке», «здесь», «тут» больше не считаются названием. Найдено проверкой 1.3.0 на настоящих письмах.
