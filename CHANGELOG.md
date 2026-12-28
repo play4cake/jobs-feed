@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-28: the city is a setting, neutral stop-word example, signed image
 
 - **No default city.** `DEFAULT_CITY` and `PRIORITY_CITY` are empty by default (was a fixed city). Without `DEFAULT_CITY` a card gets only the city found in it (location line, Avito link, hh address, then any known city in the card text); without `PRIORITY_CITY` no city takes precedence and the first vacancy of a title is sent. Set both to keep the old behaviour.
 - **City table** (`jobs_feed/geo.py`): large cities and regional centres of Russia. Towns that are not there go into the new `EXTRA_CITIES` setting (`Name=lat,lon[,avito-slug]; ...`), which also adds their Avito link names.
 - **`REPORT_TZ`** defaults to `TZ`, then to the system zone (`/etc/localtime`, which Podman `--tz` / Quadlet `Timezone=` set), then UTC (was a fixed zone with a built-in fixed-offset fallback). An invalid `REPORT_TZ` stops the start with a config error, as before.
 - **`stop-words.txt`** and the built-in fallback list are now a short example. Mount your own list over `/app/stop-words.txt` or point `STOP_WORDS_FILE` to it.
 - Tests use neutral cities and their own stop-word fixtures.
+- **Signed image.** The release image gets a signed build provenance attestation (SLSA); README shows how to check it with `gh attestation verify`.
 
 ## 1.4.0 — 2026-12-28: optional alert gateway for ops messages
 
