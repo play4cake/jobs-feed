@@ -1,9 +1,9 @@
-"""Города: распознавание в тексте карточки/ссылке и расстояние до приоритетного города.
+"""Cities: detection in card text/links and the distance to the priority city.
 
-2026-12-24 (1.2.0): одинаковые по названию вакансии склеиваются, отправляется одна.
-Приоритет у PRIORITY_CITY (Самара). Нет такой вакансии в Самаре — отправляется из
-ближайшего города (по прямой, координаты центров ниже). Город не из таблицы считается
-самым дальним: такая вакансия уходит, только если других вариантов нет.
+2026-12-24 (1.2.0): vacancies with the same title are merged and only one is sent.
+PRIORITY_CITY (Samara) takes precedence. If there is no such vacancy in Samara, the one from
+the nearest city is sent (straight-line distance, city-centre coordinates below). A city not in
+the table counts as the farthest: such a vacancy is sent only if there is no other option.
 """
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import unicodedata
 from urllib.parse import urlsplit
 
 
-# Координаты центров (широта, долгота), точность ~1 км — для выбора «ближайшего» хватает.
+# City-centre coordinates (latitude, longitude), ~1 km accuracy - enough to pick the "nearest".
 CITY_COORDS: dict[str, tuple[float, float]] = {
-    # Самарская область
+    # Samara region
     "Самара": (53.195, 50.100),
     "Новокуйбышевск": (53.099, 49.948),
     "Смышляевка": (53.250, 50.380),
@@ -33,7 +33,7 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "Октябрьск": (53.164, 48.671),
     "Сызрань": (53.155, 48.474),
     "Похвистнево": (53.651, 52.123),
-    # Соседние регионы и крупные города
+    # Neighbouring regions and major cities
     "Димитровград": (54.217, 49.626),
     "Бугуруслан": (53.656, 52.442),
     "Ульяновск": (54.314, 48.403),
@@ -57,7 +57,7 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "Новосибирск": (55.030, 82.920),
 }
 
-# Город в пути ссылки Avito: avito.ru/<город>/vakansii/... (у ссылок-редиректов автопоиска его нет).
+# City in the Avito link path: avito.ru/<city>/vakansii/... (saved-search redirect links do not have it).
 AVITO_SLUGS: dict[str, str] = {
     "samara": "Самара",
     "novokuybyshevsk": "Новокуйбышевск",
@@ -86,7 +86,7 @@ UNKNOWN_DISTANCE = 1_000_000.0
 
 
 def normalize(value: str | None) -> str:
-    """Для сравнения: NFKC, без регистра, ё -> е, пробелы схлопнуты."""
+    """For comparison: NFKC, case-folded, the letter yo folded to ye, whitespace collapsed."""
     if not value:
         return ""
     text = unicodedata.normalize("NFKC", value).casefold().replace("ё", "е")
@@ -94,17 +94,18 @@ def normalize(value: str | None) -> str:
 
 
 def _pattern(name: str) -> re.Pattern[str]:
-    # «Самара» не должна находиться в «Самарская область»: границы слова с обеих сторон.
+    # "Samara" must not match inside "Samara region" (Samarskaya oblast): word boundaries on both sides.
     return re.compile(r"(?<![\w-])" + re.escape(normalize(name)) + r"(?![\w-])")
 
 
-# Длинные имена первыми: «Кинель-Черкассы» раньше «Кинель».
+# Longer names first: "Kinel-Cherkassy" before "Kinel".
 _PATTERNS = [(name, _pattern(name)) for name in sorted(CITY_COORDS, key=len, reverse=True)]
 _CANONICAL = {normalize(name): name for name in CITY_COORDS}
 
 
 def canonical_city(value: str | None) -> str | None:
-    """«самара», «г. Самара», «Самара, ул. ...» -> «Самара». Нет в таблице -> исходная строка."""
+    """Lower-case, "city of ..." or address-like spellings of a known city -> its canonical name.
+    Not in the table -> the original string."""
     text = normalize(value)
     if not text:
         return None
@@ -115,7 +116,7 @@ def canonical_city(value: str | None) -> str | None:
 
 
 def detect_city(text: str | None) -> str | None:
-    """Первый город из таблицы, упомянутый в тексте (адрес, строка местоположения)."""
+    """The first city from the table mentioned in the text (address, location line)."""
     normalized = normalize(text)
     if not normalized:
         return None
@@ -149,7 +150,7 @@ def same_city(city: str | None, target: str | None) -> bool:
 
 
 def city_rank(city: str | None, priority_city: str | None) -> tuple[int, float]:
-    """Ключ сортировки: (0, 0) — приоритетный город, (1, км) — известный, (2, ∞) — неизвестный."""
+    """Sort key: (0, 0) - priority city, (1, km) - known city, (2, inf) - unknown city."""
     if not priority_city:
         return (0, 0.0)
     if same_city(city, priority_city):

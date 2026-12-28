@@ -1,22 +1,23 @@
-"""Служебные письма hh.ru -> отдельные алерты (2026-12-24, польз.: настройки уведомлений hh).
+"""hh.ru notification e-mails -> separate alerts (2026-12-24, matching the hh notification settings).
 
-Виды (переключатели «Почта» в настройках hh):
-- views_daily - «Просмотры резюме: сводка за день»;
-- views       - «Просмотры резюме: моментальные уведомления»;
-- invite      - приглашение на вакансию / собеседование («Приглашения и отказы»);
-- reject      - отказ по отклику («Приглашения и отказы»);
-- chat        - «Сообщения в чате».
-- avito_chat  - Авито «Вам пришло новое сообщение» / «Вам пришли новые сообщения» (2026-12-24, польз.:
-                «алерт по всем сообщениям Авито»; работу от личной переписки не отличить - приходят все).
-«Новые вакансии для вас» и «Автопоиски» - это рассылки вакансий, их разбирает email_parser.
+Kinds (the "E-mail" toggles in the hh settings):
+- views_daily - "Resume views: daily summary";
+- views       - "Resume views: instant notifications";
+- invite      - invitation to a vacancy / interview ("Invitations and rejections");
+- reject      - rejection of an application ("Invitations and rejections");
+- chat        - "Chat messages".
+- avito_chat  - Avito "You have a new message" / "You have new messages"
+                (2026-12-24: an alert for every Avito message; job and personal chats cannot be told apart, so all are sent).
+"New vacancies for you" and "Saved searches" are vacancy digests; email_parser handles them.
+(Names and subjects are given in English here; the real ones are in Russian.)
 
-Образцов этих писем нет («примера письма у нас нет»), поэтому разбор по общим признакам:
-- вид - по теме письма (для «Ответ на ваш отклик» - ещё и по тексту);
-- детали - по ссылкам hh.ru: /employer/<id> - компания, /vacancy/<id> - вакансия,
-  чат / отклики / история просмотров - кнопка; число просмотров - из темы или текста;
-- деталей не нашлось - в алерте тема письма.
-Копия письма 7 дней лежит в БД, и алерт собирается из неё в момент отправки: по первым настоящим
-письмам разбор можно уточнить, не теряя очередь.
+There are no samples of these e-mails, so parsing relies on generic signs:
+- kind - from the subject (for "Reply to your application" also from the body);
+- details - from hh.ru links: /employer/<id> - company, /vacancy/<id> - vacancy,
+  chat / applications / view history - the button; the view count comes from the subject or body;
+- if no details are found, the alert shows the e-mail subject.
+A copy of the e-mail stays in the DB for 7 days and the alert is built from it at send time, so parsing
+can be refined on the first real e-mails without losing the queue.
 """
 
 from __future__ import annotations
@@ -45,14 +46,14 @@ from .email_parser import (
 NoticeKind = Literal["views_daily", "views", "invite", "reject", "chat", "avito_chat"]
 NOTICE_KINDS: tuple[NoticeKind, ...] = ("views_daily", "views", "invite", "reject", "chat", "avito_chat")
 
-# Куда вести кнопку, если в письме не нашлось подходящей ссылки hh.ru.
+# Where the button points if the e-mail has no suitable hh.ru link.
 FALLBACK_URLS: dict[str, str] = {
     "views_daily": "https://hh.ru/applicant/resumes",
     "views": "https://hh.ru/applicant/resumes",
     "invite": "https://hh.ru/applicant/negotiations",
     "reject": "https://hh.ru/applicant/negotiations",
     "chat": "https://hh.ru/applicant/negotiations",
-    # ссылки в письме Авито - extended-profile/switch с параметрами входа в профиль: в канал их не выносим
+    # links in Avito e-mails are extended-profile/switch with profile login parameters: never expose them in the channel
     "avito_chat": "https://www.avito.ru/profile/messenger",
 }
 
@@ -79,14 +80,14 @@ _DAILY_TEXT = re.compile(r"сводк|за\s+(?:день|сутки)")
 _INVITE = re.compile(r"приглаш")
 _REJECT = re.compile(r"отказ|к\s+сожалению|не\s+готов\w*\s+(?:пригласить|продолжить|предложить)")
 _CHAT = re.compile(r"сообщени|написал|\bчат")
-# 2026-12-24: «Ответ на Ваше резюме» - письмо работодателя с *.hh.ru (приглашение работодателя уходило в ignored)
+# 2026-12-24: "Reply to your resume" - an employer e-mail from *.hh.ru (such invitations used to end up ignored)
 _RESPONSE = re.compile(r"отклик|ответ\s+работодател|ответил|ответ\w*\s+на\s+(?:ваш\w*\s+)?резюме")
-# «Приглашаем на вебинар» и прочая реклама: приглашение считаем только рядом со словами про работу.
+# "We invite you to a webinar" and other ads: count an invitation only next to job-related words.
 _JOB_CONTEXT = re.compile(r"ваканси|собеседовани|интервью|отклик|работодател")
 
 
 def detect_kind(subject: str, text: str) -> NoticeKind | None:
-    """Вид уведомления по теме (и тексту) письма; None - не уведомление (реклама, поздравления)."""
+    """Notice kind from the e-mail subject (and body); None - not a notice (ads, greetings)."""
     s = _fold(subject)
     t = _fold(text)[:5000]
     if _VIEWS.search(s) and "резюме" in f"{s} {t}":
@@ -107,8 +108,8 @@ def detect_kind(subject: str, text: str) -> NoticeKind | None:
 
 
 def safe_hh_url(href: str, _depth: int = 0) -> str | None:
-    """Ссылка только на https://hh.ru / *.hh.ru, без query и фрагмента: в ссылках писем бывают
-    токены автовхода, в канал их не выносим. Трекер-редирект с hh-ссылкой в параметре разворачивается."""
+    """Only links to https://hh.ru / *.hh.ru, without query and fragment: e-mail links may carry
+    auto-login tokens, which must not reach the channel. A tracker redirect with an hh link in a parameter is unwrapped."""
     try:
         parsed = urlsplit(href.strip())
     except ValueError:
@@ -141,8 +142,8 @@ def _role(url: str) -> str | None:
     return None
 
 
-# 2026-12-24 (1.3.1): + «ссылке/здесь/тут» - в отказе hh «Посмотреть вакансию можно по этой ссылке»
-# ссылка на /vacancy/ подписана «ссылке», и в алерте было «💼 ссылке».
+# 2026-12-24 (1.3.1): added the words "link/here" - in the hh rejection "You can view the vacancy via this link"
+# the /vacancy/ link text is just "link", and the alert showed "💼 link".
 _GENERIC_TEXT = re.compile(
     r"^(?:посмотреть|подробнее|перейти|открыть|ответить|смотреть|все\b|узнать|откликнуться|написать|читать"
     r"|ссылк|по\s+(?:этой\s+)?ссылк|здесь\b|тут\b)"
@@ -156,7 +157,7 @@ _SKIP_TAGS = {"style", "script", "head", "title"}
 
 
 def _leaf_blocks(root: _Element) -> list[str]:
-    """Тексты «листовых» блоков (p/td/div без вложенных блоков), без style/script."""
+    """Texts of "leaf" blocks (p/td/div without nested blocks), excluding style/script."""
     blocks: list[str] = []
 
     def visit(element: _Element) -> None:
@@ -208,7 +209,7 @@ def parse_notice(
     verify_sender: bool = True,
     trusted_authserv: re.Pattern[str] = DEFAULT_TRUSTED_AUTHSERV,
 ) -> Notice | None:
-    """Уведомление hh.ru из письма или None. Подделка (нет dkim=pass hh.ru) -> UnverifiedSenderError."""
+    """An hh.ru notice from the e-mail, or None. A forgery (no dkim=pass for hh.ru) -> UnverifiedSenderError."""
     message = BytesParser(policy=policy.default).parsebytes(raw)
     try:
         source = _source_from_message(message)
@@ -232,7 +233,7 @@ def parse_notice(
         )
         blocks.extend(_leaf_blocks(tree.root))
     if not blocks:
-        # Только текстовая часть: абзацы через пустую строку, ссылки - регуляркой.
+        # Plain-text part only: paragraphs split on blank lines, links found by regex.
         for text in _text_parts(message):
             blocks.extend(" ".join(part.split()) for part in re.split(r"\n\s*\n", text) if part.strip())
             anchors.extend((url.rstrip(".,;:)"), "") for url in re.findall(r"https?://[^\s<>\"]+", text))
@@ -292,9 +293,9 @@ def _parse_avito_chat(
     verify_sender: bool,
     trusted_authserv: re.Pattern[str],
 ) -> Notice | None:
-    """2026-12-24: письмо Авито о сообщении в чате. Разметка (12-24): p.intro «Объявление <название>»
-    (если чат по объявлению), p.name - кто написал, p.quote__content - текст и «Ещё N сообщения».
-    Классов нет - то же по порядку блоков до кнопки «Ответить»."""
+    """2026-12-24: an Avito e-mail about a chat message. Markup (as of 12-24): p.intro "Listing <title>"
+    (if the chat is about a listing), p.name - the sender, p.quote__content - the text and "N more messages".
+    Without classes - the same by block order up to the "Reply" button."""
     subject = _message_subject(message)
     if not _AVITO_CHAT_SUBJECT.search(_fold(subject)):
         return None

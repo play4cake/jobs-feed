@@ -1,26 +1,28 @@
-"""Рабочий цикл: связь IMAP -> почта -> разбор -> PostgreSQL -> удаление письма -> Telegram.
+"""Main loop: IMAP connectivity -> mail -> parsing -> PostgreSQL -> moving e-mails -> Telegram.
 
-2026-12-24 (1.2.0). Один проход (run_once), раз в POLL_INTERVAL (120 с):
-  1. чистка копий писем (.eml) в БД старше RAW_RETENTION_DAYS (7 дней);
-  2. проверка адресов IMAP_HOSTS по очереди: пауза IMAP_HOST_GAP (10 с), таймаут IMAP_TIMEOUT (30 с).
-     Нет ни одного адреса - проход «без связи»: алерта нет, сервис остаётся healthy, повтор через
-     IMAP_RETRY_DELAY (60 с) до IMAP_RETRY_ATTEMPTS (5) раз, дальше снова раз в POLL_INTERVAL.
-     Пропадание одного или всех адресов не алертится. Адрес снова отвечает - один беззвучный
-     «микроалерт» со статусом всех адресов;
-  3. почта через первый доступный адрес (соединение сорвалось - следующий адрес):
-       INBOX, письма hh.ru/Avito; уже известные базе не разбираются заново:
-         parsed / no_vacancies  -> копия в БД, письмо УДАЛЯЕТСЯ из ящика (одной командой в конце папки)
-         unrecognized / error   -> «Не разобрано» + сообщение в служебный чат
-         ignored (не рассылка)  -> остаётся во входящих
-         unsupported            -> остаётся во входящих (не прошло DKIM - ещё и в служебный чат)
-       IMAP_CLEANUP_FOLDERS («Обработано», куда письма переносились до 1.2.0) - так же, но без алертов;
-       «Удалённые» - стираются только письма с Message-ID из нашей базы;
-  4. «📬 Новые письма: N» в канал - без деталей;
-  5. очередь алертов: одно сообщение на НАЗВАНИЕ вакансии. Из нескольких городов/адресов берётся
-     PRIORITY_CITY (Самара), иначе ближайший город. Название уже присылалось - не повторяется
-     (TITLE_REPEAT_DAYS=0 - никогда), кроме случая «раньше было не из Самары, теперь из Самары».
-Пока в service_state нет history_import_done - исторический импорт: всё сохраняется без алертов,
-названия запоминаются как уже присланные, в служебный чат уходит одна сводка.
+2026-12-24 (1.2.0). One pass (run_once) every POLL_INTERVAL (120 s):
+  1. purge e-mail copies (.eml) in the DB older than RAW_RETENTION_DAYS (7 days);
+  2. check the IMAP_HOSTS addresses one by one: IMAP_HOST_GAP pause (10 s), IMAP_TIMEOUT (30 s).
+     If no address is reachable, the pass is "offline": no alert, the service stays healthy, retry after
+     IMAP_RETRY_DELAY (60 s) up to IMAP_RETRY_ATTEMPTS (5) times, then back to every POLL_INTERVAL.
+     Losing one or all addresses is not alerted. When an address answers again, one silent
+     "micro-alert" with the status of all addresses is sent;
+  3. mail via the first reachable address (if the connection drops, the next address is used):
+       INBOX, hh.ru/Avito e-mails; e-mails already known to the DB are not parsed again:
+         parsed / no_vacancies / notice -> copy in the DB, the e-mail is moved to IMAP_DONE_FOLDER ("Processed"),
+                                   which is purged once a week after the report (purge_processed)
+         unrecognized / error   -> "Not parsed" folder + a message to the ops chat
+         ignored (other mail)   -> stays in the inbox
+         unsupported            -> stays in the inbox (failed DKIM: also reported to the ops chat)
+       IMAP_CLEANUP_FOLDERS ("Processed", where e-mails were moved before 1.2.0): same, but without alerts;
+       "Trash": only e-mails whose Message-ID is in our DB are deleted;
+  4. a "📬 New e-mails: N" message to the channel, without details;
+  5. alert queue: one message per vacancy TITLE. Out of several cities/addresses, PRIORITY_CITY
+     is chosen, otherwise the nearest city. A title that was already sent is not repeated
+     (TITLE_REPEAT_DAYS=0 means never), except when it was previously sent from another city
+     and now comes from PRIORITY_CITY.
+Until service_state has history_import_done, the history import runs: everything is stored without alerts,
+titles are remembered as already sent, and a single summary goes to the ops chat.
 """
 
 from __future__ import annotations
@@ -73,17 +75,17 @@ from .telegram import TelegramError
 log = logging.getLogger("jobs_feed")
 
 UNVERIFIED_PREFIX = "unverified: "
-DELETE = ":delete:"  # destination(): письмо удалить из ящика (копия уже в БД)
+DELETE = ":delete:"  # destination(): delete the e-mail from the mailbox (the copy is already in the DB)
 MAILING_STATUSES = ("parsed", "no_vacancies", "unrecognized", "error")
 NOTE_DUPLICATE = "дубль названия"
 NOTE_REPEAT = "название уже присылалось"
-# 2026-12-24: письмо Авито с темой рассылки, но про другой раздел (недвижимость, услуги) - не трогаем
+# 2026-12-24: an Avito e-mail with a mailing subject but about another category (real estate, services): leave it alone
 NOTE_AVITO_NOT_JOBS = "Авито: объявления не о вакансиях"
-# NOTE_STOP_WORD («стоп-слово») ставит процесс-фильтр (filter_service), импорт выше - для совместимости.
-# 2026-12-24: ключи service_state недельного расписания (значение - момент расписания в ISO).
+# NOTE_STOP_WORD ("stop word") is set by the filter process (filter_service); the import above is for compatibility.
+# 2026-12-24: service_state keys for the weekly schedule (value: the scheduled moment in ISO format).
 STATE_NOTICE_REPORT = "weekly_notice_report_slot"
 STATE_VACANCY_REPORT = "weekly_vacancy_report_slot"
-# 2026-12-24 (польз.): итоги стоп-слов за неделю - текст для файла по кнопке «🚫 Стоп-слова» (отдельного алерта нет).
+# 2026-12-24: weekly stop-word totals, the text of the file behind the «🚫 Стоп-слова» ("Stop words") button (no separate alert).
 STATE_STOP_WORD_COUNTS = "weekly_stop_word_counts"
 STOP_WORDS_BUTTON = "🚫 Стоп-слова"
 STATE_REPORT_SENT_AT = "weekly_report_sent_at"
@@ -127,7 +129,7 @@ class StoreLike(Protocol):
     def remember_history_titles(self, priority_city: str | None) -> int: ...
     def known_message_ids(self, message_ids: Sequence[str]) -> dict[str, str | None]: ...
     def stats(self) -> dict[str, object]: ...
-    # 2026-12-24: уведомления hh, процесс-фильтр, недельное расписание
+    # 2026-12-24: hh notifications, filter process, weekly schedule
     def pending_notices(self, limit: int = 20) -> list[tuple[int, bytes | None]]: ...
     def mark_notice(self, email_id: int, state: str) -> int: ...
     def count_new(self) -> int: ...
@@ -153,7 +155,7 @@ class Classified:
     sender: str | None
     subject: str | None
     message_id: str | None
-    notice: Notice | None = None  # 2026-12-24: уведомление hh (status == "notice")
+    notice: Notice | None = None  # 2026-12-24: hh notification (status == "notice")
 
 
 @dataclass(slots=True)
@@ -173,12 +175,12 @@ class PassReport:
     alerts_skipped: int = 0
     alerts_duplicate: int = 0
     alerts_excluded: int = 0
-    # 2026-12-24: вакансий осталось в очереди после прохода (лимит ALERT_PER_PASS или Telegram недоступен).
+    # 2026-12-24: vacancies left in the queue after the pass (ALERT_PER_PASS limit or Telegram unavailable).
     alerts_queued: int = 0
     notices_sent: int = 0
     raw_purged: int = 0
     problems: list[str] = field(default_factory=list)
-    # 2026-12-24: письма прохода с новыми вакансиями (источник, id) - для «📬» после решения фильтра.
+    # 2026-12-24: e-mails of this pass with new vacancies (source, ids), for the «📬» message after the filter decides.
     mail_items: list[tuple[str, list[int]]] = field(default_factory=list)
     purge: dict[str, object] | None = None
     weekly_sent: bool = False
@@ -194,7 +196,7 @@ def _source_of(sender: str | None) -> Source | None:
 
 
 def _notice_data(notice: Notice | None) -> str | None:
-    """Детали уведомления hh для недельной сводки (копия письма живёт 7 дней, сводке нужна вся неделя)."""
+    """hh notification details for the weekly report (the e-mail copy lives 7 days, the report needs the whole week)."""
     if notice is None:
         return None
     return json.dumps(
@@ -230,7 +232,7 @@ class Runner:
         self.probe = probe
         self.sleep = sleep
         self.clock = clock
-        # 2026-12-24: процесс-фильтр стоп-слов (второй процесс контейнера): «пинок» и его состояние.
+        # 2026-12-24: stop-word filter process (the container's second process): wake-up "kick" and its status.
         self.filter_kick = filter_kick or (lambda: None)
         self.filter_status = filter_status
         self._startup_pending: list[tuple[str, bool]] | None = None
@@ -238,9 +240,9 @@ class Runner:
         self._schema_ready = False
         self._trash_checked = False
         self._lock = threading.Lock()
-        # 2026-12-24: состояние адресов IMAP: host -> {"up": bool, "error": str|None, "since": unix}.
+        # 2026-12-24: IMAP address state: host -> {"up": bool, "error": str|None, "since": unix}.
         self.imap_hosts: dict[str, dict[str, object]] = {}
-        # Восстановление связи, о котором ещё не сообщили (Telegram был недоступен): макс. длительность простоя.
+        # Connection recovery not reported yet (Telegram was unavailable): the longest downtime.
         self._restored_pending: float | None = None
         self.offline_streak = 0
         self.state: dict[str, object] = {
@@ -255,7 +257,7 @@ class Runner:
             "db": None,
             "imap": {},
             "imap_offline": False,
-            # 2026-12-10: для /metrics - суммы с момента старта и длительность последнего прохода
+            # 2026-12-10: for /metrics - totals since startup and duration of the last pass
             "last_duration": None,
             "pass_failures": 0,
             "totals": {
@@ -273,7 +275,7 @@ class Runner:
             "emails_by_status": {},
         }
 
-    # ---------------------------------------------------------------- разбор
+    # ---------------------------------------------------------------- parsing
     def classify(self, raw: bytes) -> Classified:
         headers = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
         sender = header_text(headers.get("From"))
@@ -293,11 +295,11 @@ class Runner:
             return result("unsupported", error="отправитель не hh.ru/avito.ru")
         listing = bool(subject and self.settings.alert_subjects.search(subject))
         if source == "avito.ru":
-            # 2026-12-24: Авито шлёт «N новых объявлений» и про недвижимость/услуги - такие не вакансии;
-            # а вакансия может прийти и в письме с другой темой (польз.: «и там одна - тоже присылать»).
+            # 2026-12-24: Avito also sends "N new listings" for real estate/services - those are not vacancies;
+            # and a vacancy may arrive in an e-mail with a different subject (it should be posted too).
             try:
                 kind = avito_listing_kind(raw)
-            except Exception:  # noqa: BLE001 - сбой проверки не должен ронять проход
+            except Exception:  # noqa: BLE001 - a failed check must not break the pass
                 log.exception("ошибка проверки раздела письма Авито")
                 kind = None
             if listing and kind == "other":
@@ -305,20 +307,20 @@ class Runner:
             if not listing and kind == "jobs" and self._has_cards(raw):
                 listing = True
         if not listing:
-            # 2026-12-24: уведомление hh (просмотры резюме, приглашение, отказ, чат) или сообщение Авито -
-            # отдельный алерт. DKIM проверяется только у писем, похожих на уведомление: поддельное
-            # «приглашение» = фишинг.
+            # 2026-12-24: an hh notification (resume views, invitation, rejection, chat) or an Avito message
+            # gets a separate alert. DKIM is checked only for e-mails that look like notifications: a forged
+            # "invitation" is phishing.
             if self.settings.hh_notices:
                 notice: Notice | None = None
                 try:
                     notice = parse_notice(raw)
                 except UnverifiedSenderError as exc:
                     return result("unsupported", error=UNVERIFIED_PREFIX + str(exc))
-                except Exception:  # noqa: BLE001 - сбой разбора уведомления не должен ронять проход
+                except Exception:  # noqa: BLE001 - a notification parse failure must not break the pass
                     log.exception("ошибка разбора уведомления %s", source)
                 if notice is not None and notice.kind in self.settings.hh_notices:
                     return result("notice", notice=notice)
-            # Не рассылка и не уведомление - не наше письмо, не трогаем (и не проверяем DKIM: тревоги не нужны).
+            # Neither a mailing nor a notification: not our e-mail, leave it alone (and skip DKIM: no alarms needed).
             return result("ignored", error="не рассылка вакансий")
 
         try:
@@ -328,17 +330,17 @@ class Runner:
         except UnsupportedSenderError as exc:
             return result("unsupported", error=str(exc))
         except EmailParseError as exc:
-            # NoVacanciesFound и «нет ни HTML, ни текстовой карточки» у письма с темой рассылки.
+            # NoVacanciesFound and "neither HTML nor a text card" for an e-mail with a mailing subject.
             kind = "no cards" if isinstance(exc, NoVacanciesFound) else "no html/text"
             return result("unrecognized", error=f"{kind}: {exc}")
-        except Exception as exc:  # noqa: BLE001 - любой сбой парсера не должен ронять проход
+        except Exception as exc:  # noqa: BLE001 - no parser failure may break the pass
             log.exception("ошибка разбора письма")
             return result("error", error=f"{type(exc).__name__}: {exc}")
         return result("parsed", vacancies)
 
     def _has_cards(self, raw: bytes) -> bool:
-        """Пробный разбор без проверки DKIM: есть ли в письме карточки вакансий. Сам разбор (уже с DKIM)
-        идёт дальше обычным путём - поддельное письмо с вакансиями станет unsupported, как и рассылка."""
+        """Trial parse without the DKIM check: does the e-mail contain vacancy cards? The real parse (with DKIM)
+        follows the normal path, so a forged e-mail with vacancies becomes unsupported, just like a mailing."""
         try:
             return bool(parse_email(raw, default_city=self.settings.default_city, verify_sender=False))
         except EmailParseError:
@@ -348,18 +350,18 @@ class Runner:
             return False
 
     def destination(self, status: ParseStatus) -> str | None:
-        """DELETE - удалить из ящика; имя папки - перенести; None - оставить где лежит."""
+        """DELETE: remove from the mailbox; folder name: move there; None: leave it where it is."""
         if status in ("parsed", "no_vacancies", "notice"):
-            # 2026-12-24 (польз. передумал): письма хранятся в «Обработано» и удаляются раз в неделю
-            # после сводки (purge_processed), а не сразу.
+            # 2026-12-24 (changed): e-mails are kept in "Processed" and deleted once a week
+            # after the report (purge_processed), not immediately.
             return self.settings.imap_done_folder
         if status in ("unrecognized", "error"):
             return self.settings.imap_failed_folder
-        return None  # unsupported, ignored - не трогаем
+        return None  # unsupported, ignored: leave alone
 
-    # ---------------------------------------------------------------- связь
+    # ---------------------------------------------------------------- connectivity
     def check_imap(self, report: PassReport) -> list[str]:
-        """Проверяет адреса по очереди (не одновременно), возвращает доступные в порядке IMAP_HOSTS."""
+        """Check the addresses one by one (not concurrently) and return the reachable ones in IMAP_HOSTS order."""
         s = self.settings
         up: list[str] = []
         restored: list[float] = []
@@ -388,7 +390,7 @@ class Runner:
         return up
 
     def notify_restored(self) -> None:
-        """Микроалерт «почта снова на связи» со статусом всех адресов. Не ушёл - повтор в следующем проходе."""
+        """Micro-alert "mail is back online" with the status of all addresses. If it fails, retry on the next pass."""
         if self._restored_pending is None:
             return
         target = self.settings.connection_alerts
@@ -405,9 +407,9 @@ class Runner:
         self._restored_pending = None
 
     def startup_check(self) -> list[tuple[str, bool]]:
-        """2026-12-24: при запуске - вход (логин) в каждый адрес IMAP по очереди, с паузой IMAP_HOST_GAP.
-        Итог уходит алертом «jobs-feed запущен» (notify_startup); статусы адресов - в общую таблицу,
-        поэтому позже упавший адрес даст обычное «почта снова на связи»."""
+        """2026-12-24: on startup, log in to each IMAP address in turn with an IMAP_HOST_GAP pause.
+        The result is sent as the "jobs-feed started" alert (notify_startup); address statuses go
+        into the shared table, so an address that is down now later yields the usual "mail is back online"."""
         s = self.settings
         statuses: list[tuple[str, bool]] = []
         for index, host in enumerate(s.imap_hosts):
@@ -417,7 +419,7 @@ class Runner:
             try:
                 with self.mailbox_factory(host):
                     pass
-            except Exception as exc:  # noqa: BLE001 - таймаут, отказ, неверный логин: всё = адрес недоступен
+            except Exception as exc:  # noqa: BLE001 - timeout, refusal, wrong login: all mean the address is unavailable
                 error = f"{type(exc).__name__}: {exc}"
                 log.warning("IMAP %s: вход при запуске не удался: %s", host, error)
             now = self.clock()
@@ -430,10 +432,10 @@ class Runner:
         return statuses
 
     def notify_startup(self) -> None:
-        """Алерт «jobs-feed запущен» со статусом входа в каждый адрес. Не ушёл - повтор в следующем проходе."""
+        """Alert "jobs-feed started" with the login status of each address. If it fails, retry on the next pass."""
         if self._startup_pending is None:
             return
-        target = self.settings.startup_alerts  # 2026-12-24: было connection_alerts
+        target = self.settings.startup_alerts  # 2026-12-24: was connection_alerts
         sender = self.telegram if target == "main" else self.ops if target == "ops" else None
         if sender is not None:
             filter_up = bool(self.filter_status()["up"]) if self.filter_status else None
@@ -445,7 +447,7 @@ class Runner:
         self._startup_pending = None
 
     def next_delay(self, report: PassReport | None) -> float:
-        """Пауза до следующего прохода: нет связи - IMAP_RETRY_ATTEMPTS раз по IMAP_RETRY_DELAY, потом обычная."""
+        """Delay before the next pass: when offline, IMAP_RETRY_DELAY for IMAP_RETRY_ATTEMPTS times, then the normal one."""
         s = self.settings
         if report is not None and report.imap_offline:
             self.offline_streak += 1
@@ -457,7 +459,7 @@ class Runner:
         self.offline_streak = 0
         return float(s.poll_interval)
 
-    # ---------------------------------------------------------------- почта
+    # ---------------------------------------------------------------- mail
     def process_mail(self, report: PassReport, host: str) -> None:
         s = self.settings
         report.history = not self.store.history_import_done()
@@ -465,8 +467,8 @@ class Runner:
         with self.mailbox_factory(host) as mailbox:
             folders_ready: set[str] = set()
             if report.history:
-                # Исторический импорт: письма, уже лежащие в «Обработано» (до 1.2.0), - в базу без алертов.
-                # Только при импорте и ДО входящих: иначе перенесённые нами письма читались бы повторно.
+                # History import: e-mails already in "Processed" (before 1.2.0) go to the DB without alerts.
+                # Only during the import and BEFORE the inbox: otherwise e-mails we moved would be read twice.
                 for folder in s.imap_cleanup_folders:
                     if folder != s.imap_mailbox and mailbox.folder_exists(folder):
                         self._process_folder(mailbox, folder, report, folders_ready, deleted_ids, inbox=False)
@@ -477,8 +479,8 @@ class Runner:
                 self.store.set_state(STATE_PURGE, slot.isoformat())
             if s.imap_trash_cleanup and (deleted_ids or not self._trash_checked):
                 self._clean_trash(mailbox, report)
-        # Отметка ставится только после ПОЛНОГО прохода по почте: если импорт оборвался,
-        # следующий проход продолжит его тоже без алертов.
+        # The flag is set only after a FULL pass over the mail: if the import was interrupted,
+        # the next pass continues it, also without alerts.
         if report.history:
             self.store.mark_history_import_done()
 
@@ -500,13 +502,13 @@ class Runner:
         to_move: dict[str, list[int]] = {}
 
         def act(uid: int, target: str | None, message_id: str | None) -> None:
-            # Переносы копятся и уходят одной командой на папку (12-09 Яндекс рвал сессию после ~24 MOVE подряд).
+            # Moves are batched into one command per folder (12-09: Yandex Mail dropped the session after ~24 MOVEs in a row).
             if target and target != DELETE and target != folder:
                 to_move.setdefault(target, []).append(uid)
 
         for uid in uids:
             if uid in known:
-                # Уже в базе: письмо осталось в папке (DKIM/чужой отправитель или удаление не прошло).
+                # Already in the DB: the e-mail stayed in the folder (DKIM/foreign sender, or deletion failed).
                 act(uid, self.destination(known[uid]), None)
                 continue
 
@@ -536,7 +538,7 @@ class Runner:
             if not notify:
                 report.vacancies_silent += len(saved.new_vacancies)
             elif item.status in MAILING_STATUSES and item.source:
-                # «📬» считается после решения фильтра (письмо целиком из стоп-слов - не повод).
+                # «📬» is counted after the filter decides (an e-mail consisting only of stop-word vacancies does not count).
                 report.mail_items.append((item.source, [stored.id for stored in saved.new_vacancies]))
             log.info(
                 "письмо %s uid=%s %s: %s, вакансий %d (новых %d)%s",
@@ -564,8 +566,8 @@ class Runner:
             report.emails_moved += mailbox.move(target_uids, target)
 
     def _purge_due(self) -> datetime | None:
-        """Пора ли чистить «Обработано»: недельная сводка этого слота отправлена, с тех пор прошло
-        PROCESSED_PURGE_DELAY_MIN, а чистки для этого слота ещё не было."""
+        """Whether it is time to clean "Processed": this slot's weekly report was sent, PROCESSED_PURGE_DELAY_MIN
+        has passed since then, and this slot has not been cleaned yet."""
         slot = self._current_slot()
         if slot is None:
             return None
@@ -578,7 +580,7 @@ class Runner:
         return slot
 
     def _purge_processed(self, mailbox: MailboxLike, report: PassReport, deleted_ids: list[str]) -> None:
-        """Удаляет из «Обработано» письма hh/Avito, которые есть в базе (по Message-ID). Чужие не трогает."""
+        """Delete hh/Avito e-mails from "Processed" that are in the DB (by Message-ID). Other e-mails are left alone."""
         folder = self.settings.imap_done_folder
         result: dict[str, object] = {"folder": folder, "deleted": 0, "by_source": {}, "kept": 0}
         if mailbox.folder_exists(folder):
@@ -599,8 +601,8 @@ class Runner:
         report.purge = result
 
     def wait_filter(self, report: PassReport) -> None:
-        """2026-12-24: будим процесс-фильтр и ждём (до FILTER_WAIT с), пока он разберёт новые вакансии.
-        Потом считаем «📬»: письмо, где все новые вакансии отсеяны стоп-словами, не считается."""
+        """2026-12-24: wake the filter process and wait (up to FILTER_WAIT s) until it handles the new vacancies.
+        Then count «📬»: an e-mail whose new vacancies were all dropped by stop words is not counted."""
         new_ids = [vid for _, ids in report.mail_items for vid in ids]
         if new_ids:
             self.filter_kick()
@@ -619,7 +621,7 @@ class Runner:
             report.new_mail[source] = report.new_mail.get(source, 0) + 1
 
     def _clean_trash(self, mailbox: MailboxLike, report: PassReport) -> None:
-        """«Удалённые»: стираем письма hh/Avito, Message-ID которых есть в нашей базе (их копия уже в БД)."""
+        """Trash folder: delete hh/Avito e-mails whose Message-ID is in our DB (their copy is already stored)."""
         try:
             trash = mailbox.trash_folder()
             if not trash:
@@ -645,17 +647,17 @@ class Runner:
             return f"🛡 {source}: не прошло проверку DKIM, оставлено во входящих — «{subject}»"
         return None
 
-    # ---------------------------------------------------------------- алерты
+    # ---------------------------------------------------------------- alerts
     def notify_new_mail(self, report: PassReport) -> None:
         if not (self.settings.new_mail_alerts and report.new_mail):
             return
         try:
             self.telegram.send(new_mail_message(report.new_mail))
         except TelegramError as exc:
-            # Не критично: вакансии из этих писем всё равно в очереди и уйдут, когда Telegram ответит.
+            # Not critical: vacancies from these e-mails are queued anyway and go out once Telegram responds.
             log.warning("сообщение о новых письмах не отправлено: %s", exc)
 
-    # ---------------------------------------------------------------- неделя (2026-12-24)
+    # ---------------------------------------------------------------- weekly (2026-12-24)
     def _current_slot(self) -> datetime | None:
         weekly = self.settings.weekly_report
         if weekly is None:
@@ -663,16 +665,16 @@ class Runner:
         return last_slot(datetime.fromtimestamp(self.clock(), self.settings.report_tz), weekly)
 
     def weekly_reports(self, report: PassReport) -> None:
-        """Воскресенье 10:00 (WEEKLY_REPORT): сводка уведомлений hh, сводка вакансий за неделю (под ней кнопка-ссылка
-        «🚫 Стоп-слова» на текстовый файл, если задан STOP_WORDS_URL). Каждая часть
-        отмечается в service_state отдельно: Telegram упал посередине - недостающее уйдёт в следующем проходе.
-        2026-12-24 (польз.): отдельного алерта по стоп-словам нет - под сводкой кнопка-ссылка на текстовый файл."""
+        """Sunday 10:00 (WEEKLY_REPORT): hh notification summary, then the weekly vacancy report (with the stop-words
+        link button to a text file underneath, if STOP_WORDS_URL is set). Each part is
+        recorded in service_state separately: if Telegram fails midway, the rest goes out on the next pass.
+        2026-12-24: there is no separate stop-word alert, only the link button under the report."""
         slot = self._current_slot()
         if slot is None or report.history:
             return
         key = slot.isoformat()
         if self.store.get_state(STATE_VACANCY_REPORT) is None:
-            # Первый запуск: за прошлую неделю данных нет - первая сводка в ближайшее воскресенье.
+            # First run: no data for the previous week, so the first report comes next Sunday.
             for state_key in (STATE_NOTICE_REPORT, STATE_VACANCY_REPORT, STATE_PURGE):
                 self.store.set_state(state_key, key)
             return
@@ -680,7 +682,7 @@ class Runner:
             return
         since = slot - timedelta(days=7)
         rows = self.store.week_vacancies(since, slot)
-        # Итоги стоп-слов - до отправки, чтобы файл по кнопке уже был готов.
+        # Stop-word totals are saved before sending so the file behind the button is ready.
         self.store.set_state(STATE_STOP_WORD_COUNTS, stop_word_counts(stop_word_items(rows), since, slot))
         url = self.settings.stop_words_url
         try:
@@ -691,7 +693,7 @@ class Runner:
             for index, text in enumerate(messages):
                 self.sleep(self.settings.send_gap)
                 last = index == len(messages) - 1
-                # Обычная кнопка-ссылка под последней частью сводки: бот нажатия не обрабатывает.
+                # A plain link button under the last part of the report: the bot does not handle presses.
                 self.telegram.send(text, button_text=STOP_WORDS_BUTTON if url and last else None,
                                    button_url=url if last else None)
         except TelegramError as exc:
@@ -703,12 +705,12 @@ class Runner:
         log.info("недельная сводка за %s отправлена", key)
 
     def stop_words_text(self) -> str:
-        """Файл по кнопке «🚫 Стоп-слова» (GET <путь из STOP_WORDS_URL>): итоги последней недели + действующий список."""
+        """File behind the stop-words button (GET <path from STOP_WORDS_URL>): last week's totals + the current list."""
         path = self.settings.stop_words_file
         return stop_words_page(self.store.get_state(STATE_STOP_WORD_COUNTS), load_stop_words(path) if path else None)
 
     def notify_purge(self, report: PassReport) -> None:
-        """Алерт о чистке «Обработано» (после недельной сводки). Не ушёл - повтор в следующем проходе."""
+        """Alert about the "Processed" cleanup (after the weekly report). If it fails, retry on the next pass."""
         if report.purge is not None:
             purge = report.purge
             self._purge_alert = purge_message(
@@ -725,8 +727,8 @@ class Runner:
         self._purge_alert = None
 
     def send_notices(self, report: PassReport) -> None:
-        """2026-12-24: уведомления hh отдельными алертами. Текст собирается из копии письма в БД (DKIM
-        проверен при приёме). Telegram не ответил - уведомление остаётся в очереди до следующего прохода."""
+        """2026-12-24: hh notifications as separate alerts. The text is built from the e-mail copy in the DB (DKIM
+        was checked on receipt). If Telegram does not respond, the notification stays queued until the next pass."""
         enabled = self.settings.hh_notices
         for email_id, raw in self.store.pending_notices():
             notice: Notice | None = None
@@ -754,8 +756,8 @@ class Runner:
             report.notices_sent += 1
 
     def select_alerts(self, report: PassReport) -> list[tuple[str, StoredVacancy, bool]]:
-        """Склейка очереди по названию: (title_key, выбранная вакансия, из приоритетного города ли).
-        Остальные вакансии с тем же названием помечаются skipped («дубль названия»/«уже присылалось»)."""
+        """Merge the queue by title: (title_key, chosen vacancy, whether it is from the priority city).
+        Other vacancies with the same title are marked skipped (duplicate title / already sent)."""
         s = self.settings
         pending = self.store.pending_alerts(limit=500)
         if not pending:
@@ -766,7 +768,7 @@ class Runner:
         already = self.store.sent_titles(list(groups), s.title_repeat_days)
         chosen: list[tuple[str, StoredVacancy, bool]] = []
         for key, items in groups.items():
-            # min() устойчив: при равенстве берётся вакансия, пришедшая раньше.
+            # min() is stable: on a tie, the vacancy that arrived first wins.
             best = min(items, key=lambda item: city_rank(item.vacancy.city, s.priority_city))
             best_priority = city_rank(best.vacancy.city, s.priority_city)[0] == 0
             if key in already and (already[key] or not best_priority):
@@ -786,10 +788,10 @@ class Runner:
         self.store.remember_title(key, item.vacancy.title, item.id, item.vacancy.city, priority)
 
     def send_alerts(self, report: PassReport) -> None:
-        """2026-12-24 (польз.): каждая вакансия - отдельным сообщением, сводок «по 10» больше нет.
-        Очередь - вакансии в состоянии pending в базе: за проход уходит не больше ALERT_PER_PASS (40) с паузой
-        ALERT_SEND_GAP_MS (3 с), остальное - в следующих проходах (каждые 2 мин). Отсеянные стоп-словами в очередь
-        не попадают (их уже пометил процесс-фильтр)."""
+        """2026-12-24: each vacancy is a separate message; digests of 10 are gone.
+        The queue is the pending vacancies in the DB: at most ALERT_PER_PASS (40) go out per pass with an
+        ALERT_SEND_GAP_MS pause (3 s), the rest on the following passes (every 2 min). Vacancies dropped by stop words
+        never enter the queue (the filter process has already marked them)."""
         s = self.settings
         chosen = self.select_alerts(report)
         if not chosen:
@@ -806,13 +808,13 @@ class Runner:
                 self.telegram.send(text, button_text=BUTTON_TEXT if url else None, button_url=url)
             except TelegramError as exc:
                 if not exc.permanent:
-                    # Telegram временно недоступен: остаток очереди ждёт следующего прохода, проход не роняем,
-                    # чтобы недельные сводки и чистка не откладывались.
+                    # Telegram is temporarily unavailable: the rest of the queue waits for the next pass; the pass is not
+                    # failed, so weekly reports and cleanup are not delayed.
                     report.alerts_queued = len(chosen) - index
                     report.problems.append(f"✉️ Telegram недоступен, в очереди {report.alerts_queued} вакансий: {exc}")
                     log.warning("вакансии: Telegram недоступен, в очереди %s: %s", report.alerts_queued, exc)
                     return
-                # 400 - Telegram не принял текст/кнопку. Пробуем без кнопки, иначе пропускаем, чтобы не застрять.
+                # 400: Telegram rejected the text/button. Retry without the button, otherwise skip it so the queue does not get stuck.
                 log.warning("vacancy id=%s: %s - повтор без кнопки", item.id, exc)
                 try:
                     self.telegram.send(text)
@@ -824,7 +826,7 @@ class Runner:
                     continue
             self._sent(report, key, item, priority)
 
-    # ---------------------------------------------------------------- проход
+    # ---------------------------------------------------------------- pass
     def run_once(self) -> PassReport:
         report = PassReport()
         started = self.clock()
@@ -840,7 +842,7 @@ class Runner:
                     report.imap_host = host
                     break
                 except CONNECTION_ERRORS as exc:
-                    # Связь сорвалась посреди работы - следующий адрес (обработка идемпотентна: письма в базе).
+                    # The connection dropped mid-pass: try the next address (processing is idempotent, e-mails are in the DB).
                     log.warning("IMAP %s: соединение сорвалось: %s: %s", host, type(exc).__name__, exc)
                     if index == len(hosts) - 1:
                         report.imap_offline = True
@@ -898,8 +900,8 @@ class Runner:
                 "raw_purged": report.raw_purged,
             }
             if error is None:
-                # 2026-12-24: проход «без связи» с IMAP тоже успешный - нет связи не повод для unhealthy
-                # (решение пользователя: алерт о пропаже связи не нужен).
+                # 2026-12-24: a pass without IMAP connectivity also counts as successful; being offline is no reason
+                # for unhealthy (by design: no alert on connection loss).
                 self.state["last_success_at"] = self.clock()
                 self.state["last_error"] = None
                 self.state["failures_in_row"] = 0
@@ -930,7 +932,7 @@ class Runner:
         except TelegramError as exc:
             log.error("служебный чат недоступен: %s", exc)
 
-    # ---------------------------------------------------------------- статус
+    # ---------------------------------------------------------------- status
     def health(self) -> tuple[bool, str]:
         now = self.clock()
         with self._lock:
@@ -939,8 +941,8 @@ class Runner:
             last_error = self.state["last_error"]
             offline = bool(self.state["imap_offline"])
         max_age = self.settings.health_max_age
-        # 2026-12-24: процесс-фильтр лежит дольше минуты (перезапуск не помог) - контейнер нездоров:
-        # без фильтра вакансии не уходят в чат.
+        # 2026-12-24: the filter process has been down for over a minute (restart did not help), so the container
+        # is unhealthy: without the filter, vacancies are not posted to the chat.
         if self.filter_status is not None and not self.filter_status().get("healthy", True):
             return False, "процесс-фильтр стоп-слов не работает"
         if last_success is None:
@@ -967,7 +969,7 @@ class Runner:
         return state
 
     def metrics(self) -> str:
-        """Метрики в текстовом формате Prometheus (2026-12-10). Секретов и текстов писем нет."""
+        """Metrics in the Prometheus text format (2026-12-10). No secrets or e-mail texts."""
         from . import __version__
 
         ok, _ = self.health()
@@ -1040,16 +1042,16 @@ class Runner:
     def refresh_db_stats(self) -> None:
         try:
             stats = self.store.stats()
-        except Exception as exc:  # noqa: BLE001 - статистика не критична
+        except Exception as exc:  # noqa: BLE001 - statistics are not critical
             stats = {"error": f"{type(exc).__name__}"}  # type: ignore[dict-item]
         with self._lock:
             self.state["db"] = stats
 
     def serve_forever(self, stop: threading.Event) -> None:
-        # 2026-12-24: при запуске - вход в каждый адрес IMAP и алерт «jobs-feed запущен» (уйдёт в первом проходе).
+        # 2026-12-24: on startup, log in to each IMAP address and send the "jobs-feed started" alert (goes out on the first pass).
         try:
             self.startup_check()
-        except Exception as exc:  # noqa: BLE001 - проверка при запуске не должна мешать работе
+        except Exception as exc:  # noqa: BLE001 - the startup check must not affect operation
             log.error("проверка IMAP при запуске не удалась: %s: %s", type(exc).__name__, exc)
         while not stop.is_set():
             report: PassReport | None = None
@@ -1074,12 +1076,12 @@ class Runner:
 
 
 def _label(value: object) -> str:
-    """Экранирование значения метки Prometheus."""
+    """Escape a Prometheus label value."""
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def start_status_server(runner: Runner, host: str, port: int) -> ThreadingHTTPServer:
-    """GET /health -> 200 ok / 503; GET /status -> JSON; GET /metrics -> Prometheus (2026-12-10). Секретов нет."""
+    """GET /health -> 200 ok / 503; GET /status -> JSON; GET /metrics -> Prometheus (2026-12-10). No secrets exposed."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
@@ -1089,10 +1091,10 @@ def start_status_server(runner: Runner, host: str, port: int) -> ThreadingHTTPSe
             elif self.path == "/metrics":
                 self._reply(200, "text/plain; version=0.0.4; charset=utf-8", runner.metrics())
             elif runner.settings.stop_words_path and self.path == runner.settings.stop_words_path:
-                # 2026-12-24: файл для кнопки «🚫 Стоп-слова»; наружу через обратный прокси открывается только этот путь.
+                # 2026-12-24: the file for the stop-words button; only this path is exposed through the reverse proxy.
                 try:
                     self._reply(200, "text/plain; charset=utf-8", runner.stop_words_text())
-                except Exception as exc:  # база недоступна - без подробностей наружу
+                except Exception as exc:  # database unavailable: no details exposed
                     log.warning("stop-words.txt: %s", type(exc).__name__)
                     self._reply(503, "text/plain; charset=utf-8", "временно недоступно\n")
             elif self.path in ("/", "/status"):
@@ -1110,7 +1112,7 @@ def start_status_server(runner: Runner, host: str, port: int) -> ThreadingHTTPSe
             self.end_headers()
             self.wfile.write(data)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - не засоряем журнал healthcheck'ами
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - keep healthchecks out of the log
             return
 
     server = ThreadingHTTPServer((host, port), Handler)
