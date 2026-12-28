@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -12,9 +12,11 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+import zoneinfo
 
-from jobs_feed.config import ConfigError, load_settings
-from jobs_feed.filters import COMPANY_STOP_WORDS, DEFAULT_STOP_WORDS, PROFESSION_STOP_WORDS, StopWords, load_stop_words
+from jobs_feed.config import ConfigError, _report_tz, load_settings
+from jobs_feed.filters import (COMPANY_MARK, COMPANY_STOP_WORDS, DEFAULT_STOP_WORDS, PROFESSION_STOP_WORDS, StopWords,
+                               load_stop_words)
 from jobs_feed.formatting import notice_message, vacancy_message
 from jobs_feed.hh_notices import detect_kind, parse_notice, safe_hh_url
 from jobs_feed.imap_client import encode_mailbox_name
@@ -39,7 +41,20 @@ ENV = {
     "STOP_WORDS_FILE": "",
     # Weekly reports and the "Processed" cleanup are tested only in WeeklyTests.
     "WEEKLY_REPORT": "off",
+    "REPORT_TZ": "Europe/Moscow",
+    # The city of the saved searches and the priority city (no default city).
+    "DEFAULT_CITY": "Казань",
+    "PRIORITY_CITY": "Казань",
 }
+
+# Stop words for the matcher tests: word forms, compounds, companies at the start of a word, the longest match.
+TEST_STOP_WORDS: tuple[str, ...] = (
+    "Автослесарь", "Бухгалтер", "Грузчик", "Кладовщик", "Монтажник", "Монтер", "Мойщик", "Ночной", "Оператор", "Повар",
+    "Приемосдатчик", "Продавец", "Рабочий", "Разнорабочий", "Слесарь", "Танцовщица", "Торговый агент",
+    "Укладчик-упаковщик", "Упаковщик", "ЧПУ",
+) + tuple(COMPANY_MARK + word for word in (
+    "Вкусно и точка", "Красное&Белое", "Лента", "МегаФон", "Пятёрочка", "Сбер", "Сбербанк",
+))
 
 
 def with_subject(raw: bytes, subject: str) -> bytes:
@@ -488,16 +503,16 @@ class NewMailTests(unittest.TestCase):
         self.assertEqual(mailbox.folders["Обработано"], [60])
         self.assertEqual(len(only_vacancies(telegram)), 1)
 
-    def test_other_city_is_sent_when_no_samara(self) -> None:
-        # 1.2.0: FILTER_CITY no longer drops anything - without a Samara option the nearest city is sent.
-        vacancy = Vacancy("hh.ru", "9", "Кассир", None, None, "Тольятти", None, "https://hh.ru/vacancy/9", "vacancy", None)
+    def test_other_city_is_sent_when_no_priority_city(self) -> None:
+        # 1.2.0: FILTER_CITY no longer drops anything - without an option from the priority city the nearest city is sent.
+        vacancy = Vacancy("hh.ru", "9", "Кассир", None, None, "Ульяновск", None, "https://hh.ru/vacancy/9", "vacancy", None)
         self.store.vacancies[vacancy.dedupe_key] = {"id": 1, "vacancy": vacancy, "state": "pending", "note": None}
         runner, telegram, _ = make_runner(FakeMailbox({}), self.store)
 
         report = runner.run_once()
 
         self.assertEqual(report.alerts_sent, 1)
-        self.assertIn("Тольятти", str(telegram.sent[0]["text"]))
+        self.assertIn("Ульяновск", str(telegram.sent[0]["text"]))
 
     def test_telegram_outage_keeps_alert_pending(self) -> None:
         mailbox = FakeMailbox({70: hh_email(8)})
@@ -599,12 +614,12 @@ class HelpersTests(unittest.TestCase):
 
     def test_message_escapes_html(self) -> None:
         vacancy = Vacancy(
-            "avito.ru", "1", "Повар <шеф> & су-шеф", "ООО «Ромашка»", "65 000 ₽", "Самара", "м. Кировская",
+            "avito.ru", "1", "Повар <шеф> & су-шеф", "ООО «Ромашка»", "65 000 ₽", "Казань", "м. Центральная",
             "https://www.avito.ru/x?itemId=1&a=b", "vacancy", datetime(2026, 12, 9, 17, 40, tzinfo=timezone.utc),
         )
         text = vacancy_message(vacancy)
         self.assertIn("Повар &lt;шеф&gt; &amp; су-шеф", text)
-        self.assertIn("📍 Самара · м. Кировская", text)
+        self.assertIn("📍 Казань · м. Центральная", text)
         self.assertIn("Авито", text)
 
     def test_config_requires_secrets(self) -> None:
@@ -687,18 +702,18 @@ class MetricsTests(unittest.TestCase):
 
 
 class TitleDedupeTests(unittest.TestCase):
-    """2026-12-24 (1.2.0): one vacancy per title; Samara (the priority city) first, otherwise the nearest city."""
+    """2026-12-24 (1.2.0): one vacancy per title; the priority city first, otherwise the nearest city."""
 
     def setUp(self) -> None:
         self.store = FakeStore()
         self.store.history_done = True
 
     def test_same_title_at_different_addresses_is_sent_once(self) -> None:
-        # Real-world case (12-24): the same store manager vacancy x4 at different Samara metro stations.
-        cards = [(101, "Администратор магазина Пятёрочка", "м. Алабинская"),
-                 (102, "Администратор магазина «Пятерочка»", "м. Спортивная"),
-                 (103, "Администратор магазина Пятёрочка", "м. Российская"),
-                 (104, "Продавец-кассир", "м. Кировская")]
+        # Real-world case (12-24): the same store manager vacancy x4 at different metro stations of one city.
+        cards = [(101, "Администратор магазина Пятёрочка", "м. Северная"),
+                 (102, "Администратор магазина «Пятерочка»", "м. Южная"),
+                 (103, "Администратор магазина Пятёрочка", "м. Речная"),
+                 (104, "Продавец-кассир", "м. Центральная")]
         mailbox = FakeMailbox({1: avito_email(*cards)})
         runner, telegram, _ = make_runner(mailbox, self.store)
 
@@ -707,64 +722,73 @@ class TitleDedupeTests(unittest.TestCase):
         sent = only_vacancies(telegram)
         self.assertEqual(len(sent), 2)
         self.assertIn("Пятёрочка", str(sent[0]["text"]))
-        self.assertIn("Алабинская", str(sent[0]["text"]))  # the first one to arrive
+        self.assertIn("Северная", str(sent[0]["text"]))  # the first one to arrive
         self.assertEqual(report.alerts_duplicate, 2)
         notes = [row["note"] for row in self.store.vacancies.values() if row["state"] == "skipped"]
         self.assertTrue(all(str(note).startswith(NOTE_DUPLICATE) for note in notes))
 
         # One pass later, the same title with a new itemId is not repeated.
-        mailbox.messages[2] = avito_email((105, "администратор магазина пятёрочка", "м. Гагаринская"))
+        mailbox.messages[2] = avito_email((105, "администратор магазина пятёрочка", "м. Парковая"))
         runner.run_once()
         self.assertEqual(len(only_vacancies(telegram)), 2)
         self.assertEqual(self.store.vacancies["avito.ru:105"]["note"], NOTE_REPEAT)
 
-    def test_samara_wins_over_other_cities(self) -> None:
-        mailbox = FakeMailbox({1: avito_email((201, "Кладовщик", "Тольятти, ул. Мира"),
+    def test_priority_city_wins_over_other_cities(self) -> None:
+        mailbox = FakeMailbox({1: avito_email((201, "Кладовщик", "Ульяновск, ул. Мира"),
                                               (202, "Кладовщик", "м. Московская"),
-                                              (203, "Кладовщик", "Новокуйбышевск"))})
+                                              (203, "Кладовщик", "Чебоксары"))})
         runner, telegram, _ = make_runner(mailbox, self.store)
 
         runner.run_once()
 
         [message] = only_vacancies(telegram)
-        self.assertIn("Самара", str(message["text"]))
+        self.assertIn("Казань", str(message["text"]))
         self.assertEqual(self.store.state_of("sent"), [2])
 
-    def test_nearest_city_when_no_samara(self) -> None:
-        mailbox = FakeMailbox({1: avito_email((301, "Грузчик", "Сызрань"),
-                                              (302, "Грузчик", "Тольятти"),
-                                              (303, "Грузчик", "Новокуйбышевск, ул. Миронова"),
+    def test_nearest_city_when_no_priority_city(self) -> None:
+        mailbox = FakeMailbox({1: avito_email((301, "Грузчик", "Пенза"),
+                                              (302, "Грузчик", "Ульяновск"),
+                                              (303, "Грузчик", "Чебоксары, ул. Ленина"),
                                               (304, "Грузчик", "Москва"))})
         runner, telegram, _ = make_runner(mailbox, self.store)
 
         runner.run_once()
 
         [message] = only_vacancies(telegram)
-        self.assertIn("Новокуйбышевск", str(message["text"]))
+        self.assertIn("Чебоксары", str(message["text"]))
 
-    def test_samara_after_other_city_is_sent_once_more(self) -> None:
-        mailbox = FakeMailbox({1: avito_email((401, "Курьер", "Тольятти"))})
+    def test_no_priority_city_sends_the_first_one(self) -> None:
+        mailbox = FakeMailbox({1: avito_email((311, "Грузчик", "Пенза"), (312, "Грузчик", "Чебоксары"))})
+        runner, telegram, _ = make_runner(mailbox, self.store, PRIORITY_CITY="", DEFAULT_CITY="")
+
+        runner.run_once()
+
+        [message] = only_vacancies(telegram)
+        self.assertIn("Пенза", str(message["text"]))
+
+    def test_priority_city_after_other_city_is_sent_once_more(self) -> None:
+        mailbox = FakeMailbox({1: avito_email((401, "Курьер", "Ульяновск"))})
         runner, telegram, _ = make_runner(mailbox, self.store)
         runner.run_once()
-        mailbox.messages[2] = avito_email((402, "Курьер", "м. Победа"))
+        mailbox.messages[2] = avito_email((402, "Курьер", "м. Заречная"))
         runner.run_once()
-        mailbox.messages[3] = avito_email((403, "Курьер", "м. Юнгородок"), (404, "Курьер", "Чапаевск"))
+        mailbox.messages[3] = avito_email((403, "Курьер", "м. Вокзальная"), (404, "Курьер", "Йошкар-Ола"))
         runner.run_once()
 
         sent = only_vacancies(telegram)
-        self.assertEqual(len(sent), 2)  # Tolyatti, then Samara; after that neither Samara nor Chapayevsk
-        self.assertIn("Тольятти", str(sent[0]["text"]))
-        self.assertIn("Самара", str(sent[1]["text"]))
+        self.assertEqual(len(sent), 2)  # Ulyanovsk, then Kazan; after that neither Kazan nor Yoshkar-Ola
+        self.assertIn("Ульяновск", str(sent[0]["text"]))
+        self.assertIn("Казань", str(sent[1]["text"]))
 
     def test_old_processed_folder_imported_once_in_history(self) -> None:
         # 2026-12-24: "Processed" is read only during the history import (before the inbox); e-mails stay
         # there until the weekly cleanup; e-mails we moved there are not read again.
         store = FakeStore()
         mailbox = FakeMailbox({})
-        mailbox.boxes["Обработано"] = {7: avito_email((500, "повар", "м. Кировская")), 8: hh_email(9)}
+        mailbox.boxes["Обработано"] = {7: avito_email((500, "повар", "м. Центральная")), 8: hh_email(9)}
         runner, telegram, _ = make_runner(mailbox, store)
         runner.run_once()  # history import
-        mailbox.messages[1] = avito_email((501, "Повар", "м. Безымянка"))
+        mailbox.messages[1] = avito_email((501, "Повар", "м. Заводская"))
         runner.run_once()
         runner.run_once()
 
@@ -800,7 +824,10 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(settings.imap_hosts, ("imap.yandex.ru", "imap.ya.ru", "imap.yandex.com"))
         self.assertEqual((settings.poll_interval, settings.imap_timeout, settings.imap_host_gap), (120, 30, 10.0))
         self.assertEqual((settings.imap_retry_attempts, settings.imap_retry_delay), (5, 60))
-        self.assertEqual((settings.raw_retention_days, settings.priority_city), (7, "Самара"))
+        self.assertEqual((settings.raw_retention_days, settings.priority_city, settings.default_city), (7, "Казань", "Казань"))
+        env = {k: v for k, v in env.items() if k not in ("DEFAULT_CITY", "PRIORITY_CITY")}
+        settings = load_settings({**env, "IMAP_HOST": "imap.yandex.ru"})
+        self.assertEqual((settings.priority_city, settings.default_city, settings.extra_cities), (None, None, ()))  # no default city
 
     def test_hosts_are_probed_one_by_one_with_gap(self) -> None:
         sleeps: list[float] = []
@@ -897,25 +924,55 @@ class GeoTests(unittest.TestCase):
     def test_detect_city(self) -> None:
         from jobs_feed.geo import canonical_city, city_rank, detect_city, distance_km
 
-        self.assertEqual(detect_city("Тольятти, ул. Мира, 5"), "Тольятти")
-        self.assertEqual(detect_city("г. Новокуйбышевск"), "Новокуйбышевск")
-        self.assertIsNone(detect_city("Самарская область"))  # a region, not the city of Samara
-        self.assertIsNone(detect_city("м. Алабинская"))
-        self.assertEqual(detect_city("Кинель-Черкассы"), "Кинель-Черкассы")
-        self.assertEqual(canonical_city("ЖИГУЛЁВСК"), "Жигулёвск")
-        self.assertLess(distance_km("Новокуйбышевск", "Самара"), distance_km("Тольятти", "Самара"))
-        self.assertEqual(city_rank("Самара", "Самара"), (0, 0.0))
-        self.assertEqual(city_rank("Атлантида", "Самара")[0], 2)
+        self.assertEqual(detect_city("Ульяновск, ул. Мира, 5"), "Ульяновск")
+        self.assertEqual(detect_city("г. Чебоксары"), "Чебоксары")
+        self.assertIsNone(detect_city("Московская область"))  # a region, not the city of Moscow
+        self.assertIsNone(detect_city("м. Северная"))
+        self.assertIsNone(detect_city("ул. Кирова"))  # not the city of Kirov
+        self.assertEqual(detect_city("Ростов-на-Дону, пр. Ворошиловский"), "Ростов-на-Дону")
+        self.assertEqual(canonical_city("ОРЕЛ"), "Орёл")
+        self.assertLess(distance_km("Чебоксары", "Казань"), distance_km("Ульяновск", "Казань"))
+        self.assertEqual(city_rank("Казань", "Казань"), (0, 0.0))
+        self.assertEqual(city_rank("Атлантида", "Казань")[0], 2)
+        self.assertEqual(city_rank("Москва", None), (0, 0.0))  # no priority city - all equal
+
+    def test_extra_cities(self) -> None:
+        from jobs_feed.geo import city_from_avito_url, city_rank, detect_city, set_extra_cities
+
+        self.addCleanup(set_extra_cities)
+        extra = "Зеленодольск=55.847,48.519,Zelenodolsk; Кукмор = 56.186, 50.897 ;"
+        runner, _, _ = make_runner(FakeMailbox({}), FakeStore(), EXTRA_CITIES=extra)
+        self.assertEqual(runner.settings.extra_cities,
+                         (("Зеленодольск", 55.847, 48.519, "zelenodolsk"), ("Кукмор", 56.186, 50.897, None)))
+        self.assertEqual(detect_city("г. Зеленодольск, ул. Ленина"), "Зеленодольск")
+        self.assertEqual(city_from_avito_url("https://www.avito.ru/zelenodolsk/vakansii/x_1"), "Зеленодольск")
+        self.assertLess(city_rank("Зеленодольск", "Казань"), city_rank("Чебоксары", "Казань"))
+        make_runner(FakeMailbox({}), FakeStore())  # settings without EXTRA_CITIES - back to the built-in table
+        self.assertIsNone(detect_city("Зеленодольск"))
+        for bad in ("Зеленодольск", "Зеленодольск=55.8", "=55.8,48.5", "Зеленодольск=north,48.5", "Зеленодольск=95,48.5"):
+            with self.subTest(value=bad), self.assertRaises(ConfigError):
+                load_settings({**ENV, "EXTRA_CITIES": bad})
 
     def test_avito_city_from_place_and_url(self) -> None:
         from jobs_feed import parse_email
 
-        raw = avito_email((1, "Кассир", "Тольятти"), (2, "Кассир", "м. Алабинская"))
-        cities = [v.city for v in parse_email(raw, default_city="Самара")]
-        self.assertEqual(cities, ["Тольятти", "Самара"])
-        html = '<td class="item-body"><a href="https://www.avito.ru/syzran/vakansii/kassir_8465482792">Кассир</a></td>'
-        [vacancy] = parse_email(make_email("mailings@avito.ru", html), default_city="Самара")
-        self.assertEqual(vacancy.city, "Сызрань")
+        raw = avito_email((1, "Кассир", "Ульяновск"), (2, "Кассир", "м. Северная"))
+        cities = [v.city for v in parse_email(raw, default_city="Казань")]
+        self.assertEqual(cities, ["Ульяновск", "Казань"])
+        self.assertEqual([v.city for v in parse_email(raw)], ["Ульяновск", None])  # no DEFAULT_CITY
+        html = '<td class="item-body"><a href="https://www.avito.ru/penza/vakansii/kassir_8465482792">Кассир</a></td>'
+        [vacancy] = parse_email(make_email("mailings@avito.ru", html), default_city="Казань")
+        self.assertEqual(vacancy.city, "Пенза")
+
+    def test_hh_city_from_card_text_without_default_city(self) -> None:
+        from jobs_feed import parse_email
+
+        [vacancy] = parse_email(hh_email(1, city_text=" · Чебоксары"))
+        self.assertEqual(vacancy.city, "Чебоксары")
+        [vacancy] = parse_email(hh_email(2))
+        self.assertIsNone(vacancy.city)
+        [vacancy] = parse_email(hh_email(3, city_text=" · Чебоксары"), default_city="Казань")
+        self.assertEqual(vacancy.city, "Казань")  # DEFAULT_CITY comes before the card text
 
     def test_title_key(self) -> None:
         from jobs_feed.models import title_key
@@ -939,18 +996,17 @@ class StopWordTests(unittest.TestCase):
 
     def setUp(self) -> None:
         handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
-        handle.write("# тест\n" + "\n".join(DEFAULT_STOP_WORDS) + "\n")
+        handle.write("# тест\n" + "\n".join(TEST_STOP_WORDS) + "\n")
         handle.close()
         self.path = handle.name
         self.addCleanup(os.unlink, self.path)
 
     def test_file_settings_and_defaults(self) -> None:
         self.assertEqual(load_stop_words(str(self.REPO_FILE)), DEFAULT_STOP_WORDS)  # the file shipped in the image = the default list
-        self.assertEqual(len(StopWords(DEFAULT_STOP_WORDS)), 50 + len(COMPANY_STOP_WORDS))
+        self.assertEqual(len(StopWords(DEFAULT_STOP_WORDS)), len(PROFESSION_STOP_WORDS) + len(COMPANY_STOP_WORDS))
         fold = lambda word: word.casefold().replace("ё", "е")
         for words in (PROFESSION_STOP_WORDS, COMPANY_STOP_WORDS):  # both lists are sorted alphabetically (12-24)
             self.assertEqual(list(words), sorted(words, key=fold))
-        self.assertTrue({"МТС", "МегаФон", "Сбербанк", "Магнит", "Пятёрочка"} <= set(COMPANY_STOP_WORDS))
         env = {key: value for key, value in ENV.items() if key != "STOP_WORDS_FILE"}
         self.assertEqual(load_settings(env).stop_words_file, "/app/stop-words.txt")
         self.assertIsNone(load_settings(ENV).stop_words_file)  # empty = filter disabled
@@ -968,7 +1024,7 @@ class StopWordTests(unittest.TestCase):
         store.history_done = True
         mtime = [1.0]
         service = FilterService(store, self.path, mtime=lambda path: mtime[0])
-        mailbox = FakeMailbox({1: avito_email((301, "Повар", "м. Победа"), (302, "Кассир", "м. Победа"))})
+        mailbox = FakeMailbox({1: avito_email((301, "Повар", "м. Заречная"), (302, "Кассир", "м. Заречная"))})
         settings = load_settings({**ENV, "STOP_WORDS_FILE": self.path})
         runner = Runner(settings, store, lambda host: mailbox, FakeTelegram(), sleep=lambda _: None)
         runner.run_once()  # without the filter, vacancies wait in new and are not sent
@@ -982,7 +1038,7 @@ class StopWordTests(unittest.TestCase):
         self.assertEqual(store.vacancies["avito.ru:302"]["note"], f"{NOTE_STOP_WORD}: Кассир")
 
     def test_word_forms(self) -> None:
-        words = StopWords(DEFAULT_STOP_WORDS)
+        words = StopWords(TEST_STOP_WORDS)
         cases = {
             "Грузчики на склад": "Грузчик",
             "Требуются продавцы-консультанты": "Продавец",
@@ -999,11 +1055,9 @@ class StopWordTests(unittest.TestCase):
             "Укладчик-упаковщик": "Укладчик-упаковщик",  # longest match
             "Разнорабочие на стройку": "Разнорабочий",
             "Автослесарь в сервис": "Автослесарь",
-            "Специалист офиса продаж МТС": "МТС",
             "Администратор, ПАО Сбербанк": "Сбербанк",
             "Администратор, Сбер": "Сбер",
             "Администратор гипермаркета «Лента»": "Лента",
-            "Администратор магазина Магнит": "Магнит",
             "Администратор зала, Вкусно и точка": "Вкусно и точка",
             "Координатор, Красное & Белое": "Красное&Белое",
             "Администратор (Мегафон)": "МегаФон",
@@ -1023,9 +1077,9 @@ class StopWordTests(unittest.TestCase):
     def test_title_or_card_text_is_not_sent_avito_and_hh(self) -> None:
         store = FakeStore()
         store.history_done = True
-        cards = [(201, "Грузчики на склад", "м. Алабинская"),
-                 (202, "Администратор магазина", "м. Спортивная"),
-                 (203, "Администратор", "м. Кировская · ночная смена")]
+        cards = [(201, "Грузчики на склад", "м. Северная"),
+                 (202, "Администратор магазина", "м. Южная"),
+                 (203, "Администратор", "м. Центральная · ночная смена")]
         mailbox = FakeMailbox({1: avito_email(*cards), 2: hh_email(7)})
         runner, telegram, _ = make_runner(mailbox, store, STOP_WORDS_FILE=self.path)
 
@@ -1046,7 +1100,7 @@ class StopWordTests(unittest.TestCase):
 
         # An e-mail consisting only of stop words: neither vacancies nor the «📬» new-mail message.
         before = len(telegram.sent)
-        mailbox.messages[3] = avito_email((204, "Повар", "м. Гагаринская"), (205, "Кладовщик", "м. Победа"))
+        mailbox.messages[3] = avito_email((204, "Повар", "м. Парковая"), (205, "Кладовщик", "м. Заречная"))
         runner.run_once()
         self.assertEqual(len(telegram.sent), before)
         self.assertEqual(store.vacancies["avito.ru:204"]["state"], "skipped")
@@ -1268,6 +1322,7 @@ class WeeklyTests(unittest.TestCase):
         self.store = FakeStore()
         self.store.history_done = True
         self.tz = load_settings(ENV).report_tz
+        self.assertEqual(str(self.tz), "Europe/Moscow")
 
     def at(self, *args: int) -> float:
         return datetime(*args, tzinfo=self.tz).timestamp()
@@ -1284,16 +1339,32 @@ class WeeklyTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             load_settings({**ENV, "WEEKLY_REPORT": "sunday"})
 
+    def test_report_time_zone(self) -> None:
+        # REPORT_TZ, otherwise TZ, otherwise /etc/localtime (Podman --tz sets only that file), otherwise UTC.
+        missing = "/nonexistent/localtime"
+        self.assertEqual(str(_report_tz({"REPORT_TZ": "Europe/Moscow", "TZ": "Asia/Tokyo"}, missing)), "Europe/Moscow")
+        self.assertEqual(str(_report_tz({"TZ": "Asia/Tokyo"}, missing)), "Asia/Tokyo")
+        self.assertEqual(str(_report_tz({"TZ": ":Asia/Tokyo"}, missing)), "Asia/Tokyo")
+        self.assertIs(_report_tz({"TZ": "MSK-3"}, missing), timezone.utc)
+        self.assertIs(_report_tz({}, missing), timezone.utc)
+        with self.assertRaises(ConfigError):
+            load_settings({**ENV, "REPORT_TZ": "Mars/Base"})
+        zone = next((Path(root) / "Asia" / "Tokyo" for root in zoneinfo.TZPATH if (Path(root) / "Asia" / "Tokyo").is_file()), None)
+        if zone is None:
+            self.skipTest("no tzdata files")
+        tz = _report_tz({"TZ": "MSK-3"}, str(zone))
+        self.assertEqual(datetime(2026, 12, 27, 10, 0, tzinfo=tz).utcoffset(), timedelta(hours=9))
+
     def test_reports_then_purge_an_hour_later(self) -> None:
         mailbox = FakeMailbox({
-            1: avito_email((701, "Библиотекарь", "м. Победа"), (702, "Библиотекарь", "м. Кировская"), message_id="<a1@avito.ru>"),
+            1: avito_email((701, "Библиотекарь", "м. Заречная"), (702, "Библиотекарь", "м. Центральная"), message_id="<a1@avito.ru>"),
             # 701 arrived again in another e-mail - counted once in the report; the loader vacancy is dropped by the filter
-            2: avito_email((701, "Библиотекарь", "м. Победа"), (703, "Грузчик", "м. Победа"), message_id="<a2@avito.ru>"),
+            2: avito_email((701, "Библиотекарь", "м. Заречная"), (703, "Грузчик", "м. Заречная"), message_id="<a2@avito.ru>"),
             3: hh_notice_email("Ваше резюме просмотрели 3 работодателя", VIEWS_DAILY_HTML, message_id="<v1@hh.ru>"),
             4: hh_notice_email("Приглашение на вакансию «Администратор»", INVITE_HTML, message_id="<i1@hh.ru>"),
         })
         # A foreign e-mail in "Processed" (not in the DB) is left alone by the cleanup.
-        mailbox.boxes["Обработано"] = {50: avito_email((799, "Сторож", "м. Победа"), message_id="<user@avito.ru>")}
+        mailbox.boxes["Обработано"] = {50: avito_email((799, "Сторож", "м. Заречная"), message_id="<user@avito.ru>")}
         now = [self.at(2026, 12, 24, 12, 0)]  # Thursday
         runner, telegram, _ = make_runner(mailbox, self.store, clock=lambda: now[0],
                                           STOP_WORDS_FILE=str(self.REPO_FILE), WEEKLY_REPORT="sun 10:00",
@@ -1318,14 +1389,14 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(vacancies, "📊 <b>Вакансии за неделю</b> · 20.12–27.12\n"
                                     "Всего 2: Авито 2 · hh.ru 0 · названий 1\n"
                                     "Отсеяно стоп-словами: 1\n\n"
-                                    "1. <b>Библиотекарь</b> — 2 (Авито): Победа, Кировская")
+                                    "1. <b>Библиотекарь</b> — 2 (Авито): Заречная, Центральная")
         page = runner.stop_words_text()
         self.assertTrue(page.startswith("jobs-feed · стоп-слова\n\n"
                                         "Неделя 20.12–27.12: отсеяно 1 (Авито 1 · hh.ru 0)\n"
                                         "  Грузчик — 1 (Авито)\n\n"
-                                        "Профессии (50) — ищутся и внутри слова:\n  Автослесарь\n  Байер\n"))
-        self.assertIn("\nКомпании (43) — только с начала слова:\n  Burger King\n", page)
-        self.assertIn("  МТС\n", page)
+                                        "Профессии (5) — ищутся и внутри слова:\n  Грузчик\n  Кладовщик\n"))
+        self.assertIn("\nКомпании (2) — только с начала слова:\n  Example Ltd\n", page)
+        self.assertIn("  Рога и копыта\n", page)
         self.assertNotIn("=", page)
         before = len(telegram.sent)
 
@@ -1371,7 +1442,7 @@ AVITO_CHAT_PLAIN_HTML = """
 <table><tr><td>Мастер Анна</td></tr>
 <tr><td>Стоимость работы от 14 до 16 тысяч, обновлять раз в полгода.</td></tr>
 <tr><td><a href="https://www.avito.ru/extended-profile/switch?id=2">Ответить</a></td></tr>
-<tr><td>Вы получили это письмо, потому что являетесь зарегистрированным пользователем Авито.</td></tr></table>
+<tr><td>Вы получили это письмо, потому что подписаны на уведомления Авито.</td></tr></table>
 """
 
 
@@ -1382,7 +1453,7 @@ def avito_mail(subject: str, html: str) -> bytes:
 def avito_cards_html(*cards: tuple[int, str], extra: str = "") -> str:
     rows = "".join(
         f'<tr><td class="item-body"><a href="https://www.avito.ru/autosearch/get/t?itemId={item}&fromEmail=x">{title}</a>'
-        f"<p>50 000 ₽</p><p>Самара</p></td></tr>"
+        f"<p>50 000 ₽</p><p>Казань</p></td></tr>"
         for item, title in cards
     )
     return f"{extra}<table>{rows}</table>"
@@ -1400,7 +1471,7 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
         self.assertEqual(detect_kind("Ответ на Ваше резюме", "Приглашаем на вакансию Менеджер по продажам"), "invite")
         html = ("<p>Здравствуйте! Сеть магазинов «Ромашка». Приглашаем на вакансию Менеджер по продажам, "
                 "график 5/2, собеседования в будние дни.</p>")
-        raw = with_subject(make_email("employer@samara.hh.ru", html, auth=[auth_results("hh.ru")]), "Ответ на Ваше резюме")
+        raw = with_subject(make_email("employer@kazan.hh.ru", html, auth=[auth_results("hh.ru")]), "Ответ на Ваше резюме")
         mailbox = FakeMailbox({1: raw})
         runner, telegram, _ = make_runner(mailbox, self.store)
 
@@ -1479,7 +1550,7 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
         self.assertEqual(only_vacancies(telegram), [])
 
     def test_avito_single_vacancy_in_other_mailing_is_sent(self) -> None:
-        jobs = '<a href="https://www.avito.ru/samara/vakansii">Все вакансии</a>'
+        jobs = '<a href="https://www.avito.ru/kazan/vakansii">Все вакансии</a>'
         raw = avito_mail("Для вас нашлось 🔍", avito_cards_html((901, "Бариста-кассир в кофейню"), extra=jobs))
         promo = avito_mail("Это популярно 📈", avito_cards_html((902, "Диван угловой")))
         mailbox = FakeMailbox({1: raw, 2: promo})

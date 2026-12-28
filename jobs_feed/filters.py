@@ -25,34 +25,22 @@ def city_matches(vacancy: Vacancy, city: str) -> bool:
     return vacancy.city is not None and _normalize(city) in _normalize(vacancy.city)
 
 
-# 2026-12-24: stop words (a user-defined list) for Avito and hh.ru. A vacancy is not posted if a word appears
+# 2026-12-24: stop words (a configurable list) for Avito and hh.ru. A vacancy is not posted if a word appears
 # in its title or in its card text in the e-mail (Avito: salary, date, location; hh: salary, company).
 # Professions: stem match with any ending, so plural and case forms match ("loader" -> "loaders"),
 # and so do compounds that contain the word ("washer" -> "dishwasher", "fitter" -> "tyre fitter").
 # Russian fleeting vowels and adjective endings are handled too (e.g. "seller" in any case, "night" in any gender).
 # Case and the yo/ye letter variants do not matter; a hyphen equals a space.
-# Companies (large chains, banks and telecoms) match only AT THE START of a word
+# Companies match only AT THE START of a word
 # (a COMPANY_SECTION header in the file, a COMPANY_MARK "=" prefix in the tuple): otherwise a short
 # company name would match inside unrelated words (e.g. "Lenta" inside the Russian word for "clients").
-# Known side effect: the "Magnit" chain also matches the city of Magnitogorsk.
-# The working list is the STOP_WORDS_FILE file (stop-words.txt in the image); these tuples are the fallback if the file is missing.
+# Known side effect: a company that shares its beginning with a city also matches that city.
+# The working list is the STOP_WORDS_FILE file (stop-words.txt in the image: a short example, mount your own list);
+# these tuples are the same example, used if the file is missing.
 # Both lists are sorted alphabetically. With several matches the longest one wins
 # ("unskilled workers" -> "unskilled worker", not "worker").
-PROFESSION_STOP_WORDS: tuple[str, ...] = (
-    "Автослесарь", "Байер", "Бариста", "Бармен", "Бухгалтер", "Водитель", "Врач", "Выездной", "Газовщик", "Грузчик",
-    "Дежурный", "Дизайнер", "Изготовитель", "Инженер", "Кассир", "Кладовщик", "Клиннер", "Комплектовщик",
-    "Контролер", "Машинист", "Менеджер", "Мерчендайзер", "Мойщик", "Монтажник", "Монтер", "Наборщик", "Ночной",
-    "Оператор", "Официант", "Охранник", "Оценщик", "Повар", "Приемосдатчик", "Продавец", "Прораб", "Рабочий",
-    "Разнорабочий", "Сборщик", "Слесарь", "Танцовщица", "Торговый агент", "Уборщик", "Укладчик-упаковщик",
-    "Упаковщик", "Управляющий", "Фармацевт", "ЧПУ", "Электрогазосварщик", "Электромеханик", "Юрисконсульт",
-)
-COMPANY_STOP_WORDS: tuple[str, ...] = (
-    "Burger King", "DNS", "Fix Price", "KFC", "Ozon", "Tele2", "Wildberries", "X5", "Альфа-Банк", "Ашан", "Билайн",
-    "Бристоль", "Бургер Кинг", "Вайлдберриз", "ВкусВилл", "Вкусно и точка", "ВТБ", "Газпром", "Дикси", "Додо",
-    "Красное&Белое", "Лента", "Леруа Мерлен", "Магнит", "Макдоналдс", "МегаФон", "МТС", "Озон", "Перекрёсток",
-    "Почта России", "Пятёрочка", "РЖД", "Ростелеком", "Ростикс", "Самокат", "Сбер", "Сбербанк", "Т-Банк", "Т2",
-    "Тинькофф", "Фикс Прайс", "Эльдорадо", "Яндекс",
-)
+PROFESSION_STOP_WORDS: tuple[str, ...] = ("Грузчик", "Кладовщик", "Ночной", "Разнорабочий", "Уборщик")
+COMPANY_STOP_WORDS: tuple[str, ...] = ("Example Ltd", "Рога и копыта")
 COMPANY_MARK = "="
 COMPANY_SECTION = "[компании]"
 DEFAULT_STOP_WORDS: tuple[str, ...] = PROFESSION_STOP_WORDS + tuple(COMPANY_MARK + word for word in COMPANY_STOP_WORDS)

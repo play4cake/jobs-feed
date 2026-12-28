@@ -217,16 +217,16 @@ def _salary_tail(text: str, salary: str | None, title: str) -> str | None:
 
 
 def _city_from_text(text: str, default_city: str | None, *, where: str | None = None) -> str | None:
-    # 2026-12-24 (1.2.0): first the city from the card's location/address line (geo.CITY_COORDS),
-    # otherwise DEFAULT_CITY (all saved searches are for Samara). Previously DEFAULT_CITY was always returned,
-    # so the "Samara, otherwise the nearest city" priority could not work.
+    # 2026-12-24 (1.2.0): first the city from the card's location/address line (geo tables),
+    # otherwise DEFAULT_CITY (the city of the saved searches). Previously DEFAULT_CITY was always returned,
+    # so the "priority city, otherwise the nearest city" choice could not work.
+    # Without DEFAULT_CITY: a known city mentioned anywhere in the card text, or None.
     detected = detect_city(where) if where else None
     if detected:
         return detected
     if default_city:
         return default_city
-    match = re.search(r"\bСамара\b", text, re.IGNORECASE)
-    return match.group(0) if match else None
+    return detect_city(text)
 
 
 def _avito_place(card_text: str, title: str) -> str:

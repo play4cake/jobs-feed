@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import timedelta, timezone, tzinfo
+from datetime import timezone, tzinfo
 import os
 import re
 from urllib.parse import urlsplit
@@ -60,6 +60,7 @@ class Settings:
     tv_token: str | None
     default_city: str | None
     priority_city: str | None
+    extra_cities: tuple[tuple[str, float, float, str | None], ...]
     title_repeat_days: int
     raw_retention_days: int
     new_mail_alerts: bool
@@ -143,7 +144,7 @@ WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 def _weekly(env: Mapping[str, str]) -> tuple[int, int, int] | None:
     """WEEKLY_REPORT="sun 10:00" -> (6, 10, 0); "off" disables weekly reports and the cleanup of the processed folder.
-    2026-12-24: defaults to Sunday 10:00 Samara time (was 20:00)."""
+    2026-12-24: defaults to Sunday 10:00 (was 20:00), in the REPORT_TZ time zone."""
     raw = (env.get("WEEKLY_REPORT", "").strip().lower() or "sun 10:00")
     if raw in ("off", "0", "нет"):
         return None
@@ -153,15 +154,52 @@ def _weekly(env: Mapping[str, str]) -> tuple[int, int, int] | None:
     return WEEKDAYS.index(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
-def _report_tz(env: Mapping[str, str]) -> tzinfo:
-    """Time zone for the report schedule. Alpine has no tzdata, so Samara falls back to UTC+4 (no DST)."""
-    name = env.get("REPORT_TZ", "").strip() or "Europe/Samara"
+LOCALTIME = "/etc/localtime"
+
+
+def _report_tz(env: Mapping[str, str], localtime: str = LOCALTIME) -> tzinfo:
+    """Time zone for the report schedule: REPORT_TZ, otherwise TZ, otherwise the system zone
+    (/etc/localtime; Podman --tz and Quadlet Timezone= set only this file, not TZ), otherwise UTC.
+    The python:alpine base image has tzdata, so any IANA name works."""
+    name = env.get("REPORT_TZ", "").strip()
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ConfigError(f"REPORT_TZ: неизвестный часовой пояс {name}") from None
+    name = env.get("TZ", "").strip().removeprefix(":")
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            pass  # a POSIX rule such as "MSK-3" or a file path: try the system zone
     try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
-        if name == "Europe/Samara":
-            return timezone(timedelta(hours=4), "Самара")
-        raise ConfigError(f"REPORT_TZ: неизвестный часовой пояс {name}") from None
+        with open(localtime, "rb") as handle:
+            return ZoneInfo.from_file(handle, key="localtime")
+    except (OSError, ValueError):
+        return timezone.utc
+
+
+def _extra_cities(env: Mapping[str, str]) -> tuple[tuple[str, float, float, str | None], ...]:
+    """EXTRA_CITIES="Name=lat,lon[,avito-slug]; ..." - towns around your city that are not in geo.CITY_COORDS
+    (large cities and regional centres). Without them such a town is not recognised in the card and counts as farthest."""
+    cities: list[tuple[str, float, float, str | None]] = []
+    for entry in env.get("EXTRA_CITIES", "").split(";"):
+        if not entry.strip():
+            continue
+        name, _, rest = entry.partition("=")
+        parts = [part.strip() for part in rest.split(",")]
+        try:
+            if not name.strip() or len(parts) not in (2, 3):
+                raise ValueError
+            lat, lon = float(parts[0]), float(parts[1])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except ValueError:
+            raise ConfigError(f"EXTRA_CITIES: ожидается «Город=широта,долгота[,slug Авито]», получено «{entry.strip()}»") from None
+        slug = parts[2].lower() if len(parts) == 3 and parts[2] else None
+        cities.append((name.strip(), lat, lon, slug))
+    return tuple(cities)
 
 
 def _stop_words_url(env: Mapping[str, str]) -> tuple[str | None, str | None]:
@@ -245,9 +283,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         tv_url=(_optional(env, "TV_URL") or "").rstrip("/") or None,
         tv_token=_optional(env, "TV_TOKEN"),
         host_label=env.get("HOST_LABEL", "").strip() or "jobs-feed",
-        default_city=_optional(env, "DEFAULT_CITY", "Самара"),
-        # 2026-12-24: used to be FILTER_CITY (a hard filter); now a priority: Samara first, otherwise the nearest city.
-        priority_city=_optional(env, "PRIORITY_CITY", _optional(env, "FILTER_CITY", "Самара")),
+        # No city by default: without DEFAULT_CITY a card gets only the city found in it;
+        # without PRIORITY_CITY no city takes precedence (the first vacancy of a title is sent).
+        default_city=_optional(env, "DEFAULT_CITY"),
+        # 2026-12-24: used to be FILTER_CITY (a hard filter); now a priority: this city first, otherwise the nearest one.
+        priority_city=_optional(env, "PRIORITY_CITY", _optional(env, "FILTER_CITY")),
+        extra_cities=_extra_cities(env),
         # Do not resend a vacancy with the same title: 0 = never, N = at most once every N days.
         title_repeat_days=_int(env, "TITLE_REPEAT_DAYS", 0, 0),
         raw_retention_days=_int(env, "RAW_RETENTION_DAYS", 7, 1),

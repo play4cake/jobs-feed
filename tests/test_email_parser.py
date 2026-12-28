@@ -45,9 +45,9 @@ def make_email(sender: str, html: str, *, auth: list[str] | None = None) -> byte
 
 AVITO_TWO_SAME_CARDS = """
 <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token?itemId={first}&fromEmail=x">Кассир</a>
-  <span>65 000 ₽ Сегодня м. Кировская</span></td>
+  <span>65 000 ₽ Сегодня м. Центральная</span></td>
 <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token?itemId={second}&fromEmail=x">Кассир</a>
-  <span>65 000 ₽ Сегодня м. Кировская</span></td>
+  <span>65 000 ₽ Сегодня м. Центральная</span></td>
 """
 
 
@@ -86,14 +86,14 @@ class EmailParserTests(unittest.TestCase):
             """,
         )
 
-        [vacancy] = parse_email(raw, default_city="Самара")
+        [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.source, "hh.ru")
         self.assertEqual(vacancy.source_id, "12345")
         self.assertEqual(vacancy.title, "Бухгалтер")
         self.assertEqual(vacancy.salary, "от 56 000 ₽ за месяц")
         self.assertEqual(vacancy.company, "Совкомбанк")
-        self.assertEqual(vacancy.city, "Самара")
+        self.assertEqual(vacancy.city, "Казань")
         self.assertEqual(vacancy.url, "https://hh.ru/vacancy/12345")
         self.assertEqual(vacancy.dedupe_method, "source_id")
         self.assertEqual(vacancy.email_date, datetime.fromisoformat("2026-12-08T10:00:00+00:00"))
@@ -111,7 +111,7 @@ class EmailParserTests(unittest.TestCase):
             """,
         )
 
-        [vacancy] = parse_email(raw, default_city="Самара")
+        [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.salary, "от 47000 до 54000 ₽ за месяц")
         self.assertEqual(vacancy.company, "Триколор")
@@ -127,7 +127,7 @@ class EmailParserTests(unittest.TestCase):
             """,
         )
 
-        [vacancy] = parse_email(raw, default_city="Самара")
+        [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.title, "Кассир")
 
@@ -140,19 +140,19 @@ class EmailParserTests(unittest.TestCase):
                 <tr><td><a href="https://www.avito.ru/autosearch/get/search-token?itemId=8465482792&amp;fromEmail=abc">Кассир</a></td></tr>
                 <tr><td>65 000 ₽</td></tr>
               </table>
-              Сегодня 11:19 м. Кировская
+              Сегодня 11:19 м. Центральная
             </td>
             """,
         )
 
-        [vacancy] = parse_email(raw, default_city="Самара")
+        [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.source, "avito.ru")
         self.assertEqual(vacancy.source_id, "8465482792")
         self.assertEqual(vacancy.title, "Кассир")
         self.assertEqual(vacancy.salary, "65 000 ₽")
-        self.assertEqual(vacancy.city, "Самара")
-        self.assertEqual(vacancy.location, "Кировская")
+        self.assertEqual(vacancy.city, "Казань")
+        self.assertEqual(vacancy.location, "Центральная")
         self.assertEqual(vacancy.link_kind, "vacancy")
         self.assertIn("itemId=8465482792", vacancy.url or "")
         self.assertEqual(vacancy.dedupe_key, "avito.ru:8465482792")
@@ -160,44 +160,44 @@ class EmailParserTests(unittest.TestCase):
     def test_avito_direct_item_link_gives_id(self) -> None:
         raw = make_email(
             "mailings@avito.ru",
-            '<td class="item-body"><a href="https://www.avito.ru/samara/vakansii/kassir_8465482792">Кассир</a></td>',
+            '<td class="item-body"><a href="https://www.avito.ru/kazan/vakansii/kassir_8465482792">Кассир</a></td>',
         )
 
-        [vacancy] = parse_email(raw, default_city="Самара")
+        [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.source_id, "8465482792")
 
     def test_avito_different_items_with_same_fields_are_not_merged(self) -> None:
         html = AVITO_TWO_SAME_CARDS.format(first="111111111", second="222222222")
 
-        vacancies = parse_email(make_email("mailings@avito.ru", html), default_city="Самара")
+        vacancies = parse_email(make_email("mailings@avito.ru", html), default_city="Казань")
 
         self.assertEqual([v.source_id for v in vacancies], ["111111111", "222222222"])
 
     def test_avito_same_item_in_two_emails_has_same_key(self) -> None:
         first = parse_email(
             make_email("mailings@avito.ru", AVITO_TWO_SAME_CARDS.format(first="1234567", second="7654321")),
-            default_city="Самара",
+            default_city="Казань",
         )
         second = parse_email(
             make_email(
                 "mailings@avito.ru",
                 AVITO_TWO_SAME_CARDS.format(first="1234567", second="9999999").replace("Сегодня", "Вчера"),
             ),
-            default_city="Самара",
+            default_city="Казань",
         )
 
         self.assertEqual(first[0].dedupe_key, second[0].dedupe_key)
 
     def test_cards_without_id_are_not_merged_but_reparse_is_stable(self) -> None:
         html = """
-        <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token">Кассир</a> 65 000 ₽ м. Кировская</td>
-        <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token">Кассир</a> 65 000 ₽ м. Кировская</td>
+        <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token">Кассир</a> 65 000 ₽ м. Центральная</td>
+        <td class="item-body"><a href="https://www.avito.ru/autosearch/get/token">Кассир</a> 65 000 ₽ м. Центральная</td>
         """
         raw = make_email("mailings@avito.ru", html)
 
-        first = parse_email(raw, default_city="Самара")
-        again = parse_email(raw, default_city="Самара")
+        first = parse_email(raw, default_city="Казань")
+        again = parse_email(raw, default_city="Казань")
 
         self.assertEqual(len(first), 2)
         self.assertNotEqual(first[0].dedupe_key, first[1].dedupe_key)
@@ -209,22 +209,22 @@ class EmailParserTests(unittest.TestCase):
         )
 
     def test_city_filter_keeps_only_matching_city(self) -> None:
-        samara = parse_email(
+        kazan = parse_email(
             make_email(
                 "notifications@hh.ru",
                 '<table class="fullwidth"><a href="https://hh.ru/vacancy/1">Кассир</a></table>',
             ),
-            default_city="Самара",
+            default_city="Казань",
         )[0]
-        kazan = parse_email(
+        moscow = parse_email(
             make_email(
                 "notifications@hh.ru",
                 '<table class="fullwidth"><a href="https://hh.ru/vacancy/2">Кассир</a></table>',
             ),
-            default_city="Казань",
+            default_city="Москва",
         )[0]
 
-        self.assertEqual(filter_by_city([samara, kazan], "Самара"), [samara])
+        self.assertEqual(filter_by_city([kazan, moscow], "Казань"), [kazan])
 
     def test_rejects_unsupported_sender(self) -> None:
         raw = make_email("alerts@example.test", "<p>Not a supported source</p>")
@@ -251,7 +251,7 @@ class EmailParserTests(unittest.TestCase):
 
 Приглашаем на вакансию Оператор поддержки
 График работы: 5/2, зарплата от 40 000 рублей.
-Адрес: Самара, улица Примерная, 1
+Адрес: Казань, улица Примерная, 1
 """
         )
 
@@ -262,8 +262,8 @@ class EmailParserTests(unittest.TestCase):
         self.assertEqual(vacancy.title, "Оператор поддержки")
         self.assertEqual(vacancy.company, "ООО Примерная компания")
         self.assertEqual(vacancy.salary, "от 40 000 рублей")
-        self.assertEqual(vacancy.city, "Самара")
-        self.assertEqual(vacancy.location, "Самара, улица Примерная, 1")
+        self.assertEqual(vacancy.city, "Казань")
+        self.assertEqual(vacancy.location, "Казань, улица Примерная, 1")
         self.assertIsNone(vacancy.url)
         self.assertEqual(vacancy.link_kind, "none")
         self.assertEqual(vacancy.dedupe_method, "card_ref")

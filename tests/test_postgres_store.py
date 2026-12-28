@@ -71,7 +71,7 @@ def make_vacancy(source_id: str, title: str = "Accountant") -> Vacancy:
         title=title,
         company="Example",
         salary=None,
-        city="Samara",
+        city="Kazan",
         location=None,
         url=f"https://hh.ru/vacancy/{source_id}",
         link_kind="vacancy",
@@ -140,7 +140,7 @@ class PostgresStoreTests(unittest.TestCase):
 
     def test_pending_alerts_returns_vacancies_in_order(self) -> None:
         row = (
-            20, "hh.ru", "1", "Accountant", "Example", None, "Samara", None,
+            20, "hh.ru", "1", "Accountant", "Example", None, "Kazan", None,
             "https://hh.ru/vacancy/1", "vacancy", None,
         )
         connection = FakeConnection(results=[[row]])
@@ -203,10 +203,10 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertEqual(params, (["кассир", "повар"], 30, 30))
         self.assertEqual(store.sent_titles([]), {})
 
-        store.remember_title("кассир", "Кассир", 5, "Самара", True)
+        store.remember_title("кассир", "Кассир", 5, "Казань", True)
         self.assertIn("sent_titles.priority OR EXCLUDED.priority", connection.calls[1][0])
-        self.assertEqual(store.remember_history_titles("Самара"), 1)
-        self.assertEqual(connection.calls[2][1], ("Самара", HISTORY_IMPORT_NOTE))
+        self.assertEqual(store.remember_history_titles("Казань"), 1)
+        self.assertEqual(connection.calls[2][1], ("Казань", HISTORY_IMPORT_NOTE))
 
     def test_vacancy_insert_carries_title_key(self) -> None:
         connection = FakeConnection(results=[[(1,)], [], [(10,)]])
@@ -245,8 +245,8 @@ class PostgresStoreTests(unittest.TestCase):
         connection = FakeConnection(results=[[], [("x",)], [(5, "avito.ru", "Повар", None, "Победа", "Повар 50 000 ₽")],
                                              [(3,)], [("<a@x>", "avito.ru")]])
         store = PostgresStore(lambda: connection)
-        store.set_state("weekly_vacancy_report_slot", "2026-12-27T20:00:00+04:00")
-        self.assertEqual(connection.calls[0][1], ("weekly_vacancy_report_slot", "2026-12-27T20:00:00+04:00"))
+        store.set_state("weekly_vacancy_report_slot", "2026-12-27T20:00:00+03:00")
+        self.assertEqual(connection.calls[0][1], ("weekly_vacancy_report_slot", "2026-12-27T20:00:00+03:00"))
         self.assertEqual(store.get_state("k"), "x")
         [item] = store.filter_queue()
         self.assertEqual((item.id, item.title, item.card_text), (5, "Повар", "Повар 50 000 ₽"))
