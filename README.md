@@ -40,7 +40,7 @@
 
 Reads the vacancy emails of **hh.ru** and **Avito** from a Yandex mailbox and sends every new vacancy to a Telegram channel: title, company, salary, place and an "Open" button.
 
-Both job sites are Russian, so the messages are in Russian. It is built for one person looking for a job in one city (Samara by default, any city can be set).
+Both job sites are Russian, so the messages are in Russian. It is built for one person looking for a job in one city (`PRIORITY_CITY`, `DEFAULT_CITY`).
 
 - one message per title: the same vacancy in several emails or cities comes once, from your city or the nearest one;
 - **stop words**: professions and big companies you don't want (`stop-words.txt`, read again on change);
@@ -67,7 +67,9 @@ git clone https://github.com/play4cake/jobs-feed && cd jobs-feed
 cp .env.example .env && chmod 600 .env && nano .env
 ```
 
-Fill in the first block (mailbox, bot, chat) and set one password for the database in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Everything else has a default, see [All settings](#en-all-settings).
+Fill in the first block (mailbox, bot, chat) and set one password for the database in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Set your city in `PRIORITY_CITY` and `DEFAULT_CITY` (there is no default city). Everything else has a default, see [All settings](#en-all-settings).
+
+`stop-words.txt` is a short example. Put your own list there before the build, or mount your file over `/app/stop-words.txt` (read-only is enough) when you use the ready image.
 
 Before the first real start, look at the mailbox without changing anything (no database writes, no moves, no Telegram). Each way below shows how. **Always give the `dry-run` command**: without a command the image starts the real loop (`run`).
 
@@ -230,10 +232,10 @@ All of them are in [.env.example](.env.example) with comments; the code is `jobs
 | Required | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
 | Service chat | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: failures go there (otherwise only to the log) |
 | Alert gateway (optional) | `TV_URL`, `TV_TOKEN`: ops messages go to `POST <TV_URL>/v1/send` with a Bearer token; if the gateway rejects the key or does not answer, the message goes straight to the ops bot above. Without them — the ops bot directly, as before |
-| Cities | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 = never again) |
+| Cities | `PRIORITY_CITY`, `DEFAULT_CITY` (both empty by default), `EXTRA_CITIES` (towns missing from `jobs_feed/geo.py`), `TITLE_REPEAT_DAYS` (0 = never again) |
 | Filter | `STOP_WORDS_FILE` (empty = off), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
 | Messages | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |
-| Week | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ`, `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
+| Week | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ` (empty = `TZ`, then `/etc/localtime`, then UTC), `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
 | IMAP | `IMAP_HOSTS`, `IMAP_PORT`, `IMAP_TIMEOUT`, `IMAP_HOST_GAP`, `IMAP_RETRY_ATTEMPTS`, `IMAP_RETRY_DELAY`, folders, `IMAP_SENDERS`, `ALERT_SUBJECTS` |
 | Queue | `POLL_INTERVAL`, `ALERT_PER_PASS`, `ALERT_SEND_GAP_MS`, `RAW_RETENTION_DAYS` |
 | Service | `STATUS_ADDR`, `HEALTH_MAX_AGE`, `TELEGRAM_API_URL` |
@@ -269,7 +271,7 @@ They also run during the image build: if they fail, there is no image. `tests/te
 
 Разбирает письма-рассылки вакансий **hh.ru** и **Авито** из почтового ящика Яндекса и присылает каждую новую вакансию в Telegram-канал: название, компания, зарплата, место и кнопка «Открыть».
 
-Сделан для одного человека, который ищет работу в одном городе (по умолчанию Самара, город настраивается).
+Сделан для одного человека, который ищет работу в одном городе (`PRIORITY_CITY`, `DEFAULT_CITY`).
 
 - одно сообщение на название: одна и та же вакансия из разных писем и городов приходит один раз, из вашего города или ближайшего;
 - **стоп-слова**: профессии и крупные компании, которые не нужны (`stop-words.txt`, перечитывается при изменении);
@@ -296,7 +298,9 @@ git clone https://github.com/play4cake/jobs-feed && cd jobs-feed
 cp .env.example .env && chmod 600 .env && nano .env
 ```
 
-Заполните первый блок (ящик, бот, чат) и задайте один пароль базы в `POSTGRES_PASSWORD` и в `DATABASE_URL`. У остального есть значения по умолчанию, см. [Все настройки](#ru-all-settings).
+Заполните первый блок (ящик, бот, чат) и задайте один пароль базы в `POSTGRES_PASSWORD` и в `DATABASE_URL`. Укажите свой город в `PRIORITY_CITY` и `DEFAULT_CITY` (города по умолчанию нет). У остального есть значения по умолчанию, см. [Все настройки](#ru-all-settings).
+
+`stop-words.txt` — короткий пример. Впишите туда свой список перед сборкой или, с готовым образом, смонтируйте свой файл поверх `/app/stop-words.txt` (достаточно только для чтения).
 
 Перед первым настоящим запуском посмотрите ящик без изменений (без записи в базу, переносов и Telegram), в каждом способе ниже показано как. **Команду `dry-run` указывайте обязательно**: без команды образ запускает рабочий цикл (`run`).
 
@@ -413,7 +417,7 @@ sudo systemctl enable --now jobs-feed
 journalctl -u jobs-feed -f
 ```
 
-Юнит работает от пользователя, которого создаёт systemd (`DynamicUser=yes`), без capabilities, система для него только для чтения. Страница статуса — на `127.0.0.1:8080`.
+Юнит работает под учётной записью, которую создаёт systemd (`DynamicUser=yes`), без capabilities, система для него только для чтения. Страница статуса — на `127.0.0.1:8080`.
 
 <a id="ru-own-db"></a>
 ## 🐘 Свой PostgreSQL
@@ -459,10 +463,10 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 | Обязательные | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
 | Служебный чат | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: туда идут сбои (иначе только в журнал) |
 | Шлюз алертов (необязательно) | `TV_URL`, `TV_TOKEN`: служебные сообщения идут в `POST <TV_URL>/v1/send` с ключом Bearer; если шлюз не принял ключ или не ответил — сразу напрямую служебным ботом. Без них — служебный бот напрямую, как раньше |
-| Города | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 — больше никогда) |
+| Города | `PRIORITY_CITY`, `DEFAULT_CITY` (по умолчанию пусто), `EXTRA_CITIES` (города, которых нет в `jobs_feed/geo.py`), `TITLE_REPEAT_DAYS` (0 — больше никогда) |
 | Фильтр | `STOP_WORDS_FILE` (пусто — выключен), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
 | Сообщения | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |
-| Неделя | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ`, `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
+| Неделя | `WEEKLY_REPORT` (sun 10:00 / off), `REPORT_TZ` (пусто — `TZ`, затем `/etc/localtime`, затем UTC), `PROCESSED_PURGE_DELAY_MIN`, `IMAP_TRASH_CLEANUP` |
 | IMAP | `IMAP_HOSTS`, `IMAP_PORT`, `IMAP_TIMEOUT`, `IMAP_HOST_GAP`, `IMAP_RETRY_ATTEMPTS`, `IMAP_RETRY_DELAY`, папки, `IMAP_SENDERS`, `ALERT_SUBJECTS` |
 | Очередь | `POLL_INTERVAL`, `ALERT_PER_PASS`, `ALERT_SEND_GAP_MS`, `RAW_RETENTION_DAYS` |
 | Служебное | `STATUS_ADDR`, `HEALTH_MAX_AGE`, `TELEGRAM_API_URL` |
@@ -501,7 +505,7 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 
 - В файле настроек пароль почты и токен бота: `chmod 600`, в git его нет (`.gitignore`).
 - Алертами и уведомлениями считаются только письма hh.ru и Авито с `dkim=pass` от сервера Яндекса. Кнопки ведут только на `hh.ru` / `avito.ru` и никогда не несут параметров автовхода из писем.
-- Контейнер только для чтения, без capabilities, от пользователя 65534; юнит без контейнеров — от динамического пользователя, система для него только для чтения.
+- Контейнер только для чтения, без capabilities, с UID 65534; юнит без контейнеров — под динамической учётной записью systemd, система для него только для чтения.
 - Порт статуса отдаёт счётчики и названия вакансий, без секретов, но всё равно держите его во внутренней сети.
 
 <a id="ru-tests"></a>

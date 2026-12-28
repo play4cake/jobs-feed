@@ -24,7 +24,7 @@ def _place(vacancy: Vacancy) -> str | None:
 def _when(vacancy: Vacancy) -> str | None:
     if vacancy.email_date is None:
         return None
-    # The container's time zone (TZ=Europe/Samara).
+    # The local time zone of the process (TZ or /etc/localtime, e.g. Podman --tz / Quadlet Timezone=).
     return vacancy.email_date.astimezone().strftime("%d.%m %H:%M")
 
 

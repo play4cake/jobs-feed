@@ -18,7 +18,7 @@ class SampleEmailTests(unittest.TestCase):
         parsed: dict[str, list] = {}
         for path in SAMPLE_FILES:
             try:
-                parsed[path.name] = parse_email(path.read_bytes(), default_city="Самара")
+                parsed[path.name] = parse_email(path.read_bytes(), default_city="Казань")
             except NoVacanciesFound:
                 # Service e-mails (profile logins, greetings) have no cards.
                 parsed[path.name] = []

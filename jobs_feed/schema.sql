@@ -92,8 +92,8 @@ CREATE TABLE IF NOT EXISTS service_state (
 );
 
 -- 2026-12-24 (1.2.0): названия, по которым уже ушёл алерт (или пришли при историческом импорте).
--- priority = отправлена вакансия из PRIORITY_CITY (Самара). Если раньше ушла вакансия не из Самары,
--- а потом пришла самарская с тем же названием - она отправляется один раз и priority станет true.
+-- priority = отправлена вакансия из PRIORITY_CITY. Если раньше ушла вакансия из другого города,
+-- а потом пришла из приоритетного с тем же названием - она отправляется один раз и priority станет true.
 CREATE TABLE IF NOT EXISTS sent_titles (
     title_key TEXT PRIMARY KEY,
     title TEXT NOT NULL,
