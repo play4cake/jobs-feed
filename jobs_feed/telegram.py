@@ -92,3 +92,49 @@ class _RetryAfter(Exception):
 
 class _NetworkError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class VisorSender:
+    """1.4.0 (2026-12-28): служебный канал через шлюз алертов telegram-visord (POST {url}/v1/send).
+
+    Шлюз ставит подпись «jobs-feed · хост» и сам держит очередь. Служебные сообщения jobs-feed не повторяются,
+    поэтому без ожидания: шлюз отверг ключ (401/403) или не ответил - сразу напрямую ботом container-notify
+    (fallback) с пометкой «⚠️ мимо шлюза»; 400/413 - TelegramError(permanent). message_id шлюз не возвращает - 0.
+    """
+
+    url: str
+    token: str
+    fallback: TelegramClient | None = None
+    timeout: float = 15
+
+    def send(
+        self, text: str, *, button_text: str | None = None, button_url: str | None = None, silent: bool = False
+    ) -> int:
+        payload: dict[str, object] = {"service": "jobs-feed", "text": text,
+                                      "level": "info" if silent else "warn", "silent": silent}
+        if button_text and button_url:
+            payload["reply_markup"] = {"inline_keyboard": [[{"text": button_text, "url": button_url}]]}
+        request = urllib.request.Request(
+            f"{self.url}/v1/send",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                code = response.status
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            code = exc.code
+        except (urllib.error.URLError, OSError, ValueError):
+            code = 0
+        if 200 <= code < 300:
+            return 0
+        if code in (400, 413):
+            raise TelegramError(f"шлюз алертов отверг сообщение: HTTP {code}", permanent=True)
+        if self.fallback is None:
+            raise TelegramError(f"шлюз алертов недоступен (HTTP {code or 'нет ответа'}), бота для прямой отправки нет")
+        why = "не принял ключ" if code in (401, 403) else "недоступен"
+        return self.fallback.send(f"{text}\n<i>⚠️ мимо шлюза: {why}</i>", button_text=button_text,
+                                  button_url=button_url, silent=silent)

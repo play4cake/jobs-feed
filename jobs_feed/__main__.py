@@ -25,7 +25,7 @@ from .filters import StopWords, load_stop_words
 from .imap_client import CONNECTION_ERRORS, Mailbox, probe
 from .postgres_store import PostgresStore
 from .runner import Runner, start_status_server
-from .telegram import TelegramClient
+from .telegram import TelegramClient, VisorSender
 
 
 def _setup_logging() -> None:
@@ -52,11 +52,13 @@ def _healthcheck() -> int:
 def _build_runner(filter_process: FilterProcess | None = None) -> Runner:
     settings = load_settings()
     store = PostgresStore.from_dsn(settings.database_url)
-    ops = (
+    ops: TelegramClient | VisorSender | None = (
         TelegramClient(settings.ops_token, settings.ops_chat_id, settings.telegram_api_url)
         if settings.ops_token and settings.ops_chat_id
         else None
     )
+    if settings.tv_url and settings.tv_token:  # 1.4.0: служебный канал через шлюз, бот - запасной путь
+        ops = VisorSender(settings.tv_url, settings.tv_token, fallback=ops)
     return Runner(
         settings,
         store,

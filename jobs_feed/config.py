@@ -55,6 +55,8 @@ class Settings:
     ops_token: str | None
     ops_chat_id: str | None
     host_label: str
+    tv_url: str | None
+    tv_token: str | None
     default_city: str | None
     priority_city: str | None
     title_repeat_days: int
@@ -237,6 +239,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         # Служебный чат (TG_BOT_TOKEN/TG_CHAT_ID) - необязательный. Без него сбои только в журнал.
         ops_token=_optional(env, "TG_BOT_TOKEN"),
         ops_chat_id=_optional(env, "TG_CHAT_ID"),
+        # 1.4.0 (2026-12-28): необязательный шлюз алертов (TV_URL, TV_TOKEN) для служебных сообщений;
+        # служебный бот (TG_BOT_TOKEN/TG_CHAT_ID) - запасной путь.
+        tv_url=(_optional(env, "TV_URL") or "").rstrip("/") or None,
+        tv_token=_optional(env, "TV_TOKEN"),
         host_label=env.get("HOST_LABEL", "").strip() or "jobs-feed",
         default_city=_optional(env, "DEFAULT_CITY", "Самара"),
         # 2026-12-24: был FILTER_CITY (жёсткий фильтр), теперь приоритет: Самара, иначе ближайший город.
