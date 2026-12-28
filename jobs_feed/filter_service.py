@@ -1,15 +1,15 @@
-"""Процесс-фильтр стоп-слов (2026-12-24, польз.: «фильтр как отдельный сервис-скрипт в контейнере»;
-выбран вариант «второй процесс в том же контейнере»).
+"""Stop-word filter process (2026-12-24: the filter runs as a separate service script,
+implemented as a second process in the same container).
 
-- Основной процесс (почта) кладёт новые вакансии в БД с alert_state = 'new'.
-- Фильтр (`python -m jobs_feed filter`) ищет стоп-слова в названии, компании, месте и тексте
-  карточки и переводит вакансию в pending (уйдёт в чат) или skipped «стоп-слово: …».
-- Основной процесс шлёт только pending. Если фильтр не работает, вакансии ждут в базе, а не уходят
-  без проверки.
-- Список слов - файл STOP_WORDS_FILE; фильтр перечитывает его при изменении, без перезапуска.
-- Основной процесс будит фильтр сигналом SIGUSR1 сразу после разбора почты; без сигнала фильтр
-  смотрит очередь раз в FILTER_INTERVAL с.
-- FilterProcess в основном процессе запускает фильтр и перезапускает через 10 с, если тот упал.
+- The main (mail) process stores new vacancies in the DB with alert_state = 'new'.
+- The filter (`python -m jobs_feed filter`) looks for stop words in the title, company, location and card
+  text and moves the vacancy to pending (will be posted) or to skipped with a "stop word: …" note.
+- The main process sends only pending ones. If the filter is down, vacancies wait in the DB instead of
+  going out unchecked.
+- The word list is the STOP_WORDS_FILE file; the filter re-reads it on change, without a restart.
+- The main process wakes the filter with SIGUSR1 right after parsing mail; without a signal the filter
+  checks the queue every FILTER_INTERVAL seconds.
+- FilterProcess in the main process starts the filter and restarts it after 10 s if it crashes.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ class FilterService:
         self._words: StopWords | None = None
 
     def words(self) -> StopWords:
-        """Список слов; файл перечитывается, если изменился (или появился/пропал)."""
+        """The word list; the file is re-read if it changed (or appeared/disappeared)."""
         current = self._mtime(self.path) if self.path else None
         if self._words is None or current != self._loaded_mtime:
             words = load_stop_words(self.path)
@@ -63,7 +63,7 @@ class FilterService:
         return self._words
 
     def run_once(self) -> tuple[int, int]:
-        """Один проход по очереди 'new': (пропущено в чат, отсеяно)."""
+        """One pass over the 'new' queue: (passed to the chat, filtered out)."""
         words = self.words()
         passed: list[int] = []
         excluded: dict[str, list[int]] = {}
@@ -84,22 +84,22 @@ class FilterService:
 
 
 def serve(service: FilterService, interval: float, stop: threading.Event, wake: threading.Event) -> None:
-    """Цикл процесса-фильтра: проход, потом ждём сигнала (wake) или interval секунд."""
+    """Filter process loop: one pass, then wait for a signal (wake) or interval seconds."""
     while not stop.is_set():
         try:
             service.run_once()
-        except Exception as exc:  # noqa: BLE001 - БД моргнула: следующий проход через interval
+        except Exception as exc:  # noqa: BLE001 - DB hiccup: next pass after interval
             log.error("проход фильтра не удался: %s: %s", type(exc).__name__, exc)
         wake.wait(interval)
         wake.clear()
 
 
 class FilterProcess:
-    """Второй процесс контейнера: запуск, перезапуск при падении, «пинок» SIGUSR1, остановка."""
+    """The container's second process: start, restart on crash, SIGUSR1 "kick", stop."""
 
     RESTART_DELAY = 10.0
-    # Сразу после запуска дочерний процесс ещё импортирует модули, обработчика SIGUSR1 нет -
-    # сигнал по умолчанию убил бы его. Первые секунды не будим (он и так сделает проход при старте).
+    # Right after start the child is still importing modules and has no SIGUSR1 handler -
+    # the default action would kill it. Do not wake it during the first seconds (it runs a pass on start anyway).
     KICK_AFTER = 5.0
     DOWN_UNHEALTHY_AFTER = 60.0
 

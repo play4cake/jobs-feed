@@ -10,11 +10,11 @@ from typing import Literal, Protocol
 from .models import Source, Vacancy
 
 
-# 2026-12-24 (1.2.0): 15 -> 7 дней (решение пользователя); переопределяется RAW_RETENTION_DAYS.
+# 2026-12-24 (1.2.0): 15 -> 7 days; overridden by RAW_RETENTION_DAYS.
 RAW_EMAIL_RETENTION_DAYS = 7
-# 2026-12-10: роль только для чтения для Grafana (дашборд jobs-feed). Роль создаётся вручную в PostgreSQL
-# если она есть - при каждом старте выдаём ей SELECT на таблицы ниже.
-# raw_emails (исходные письма целиком) - сознательно НЕ выдаём.
+# 2026-12-10: read-only role for Grafana (jobs-feed dashboard). The role is created manually in PostgreSQL;
+# if it exists, it is granted SELECT on the tables below at every startup.
+# raw_emails (full original e-mails) is deliberately NOT granted.
 READONLY_ROLE = "jobfeed_grafana"
 READONLY_TABLES = ("email_messages", "vacancies", "email_vacancies", "service_state", "sent_titles")
 
@@ -66,7 +66,7 @@ class StoredVacancy:
 
 @dataclass(frozen=True, slots=True)
 class FilterItem:
-    """2026-12-24: вакансия в очереди процесса-фильтра (alert_state = 'new')."""
+    """2026-12-24: a vacancy in the filter process queue (alert_state = 'new')."""
 
     id: int
     source: str
@@ -78,7 +78,7 @@ class FilterItem:
 
 @dataclass(frozen=True, slots=True)
 class ReportVacancy:
-    """2026-12-24: вакансия для недельной сводки."""
+    """2026-12-24: a vacancy for the weekly report."""
 
     source: str
     source_id: str | None
@@ -93,11 +93,11 @@ class ReportVacancy:
 
 @dataclass(frozen=True, slots=True)
 class SaveResult:
-    """Итог save_email(): что из письма новое, а что уже было в базе.
+    """Result of save_email(): what in the e-mail is new and what was already in the database.
 
-    new_vacancies — впервые увиденные вакансии (в очереди алертов как pending,
-    либо skipped при notify=False). known_vacancies — уже были в базе раньше,
-    по ним алерт повторно не создаётся.
+    new_vacancies: vacancies seen for the first time (queued for alerts as pending,
+    or skipped when notify=False). known_vacancies: already in the database,
+    no new alert is created for them.
     """
 
     email_id: int
@@ -138,8 +138,8 @@ def _vacancy_from_row(row: Sequence[object]) -> StoredVacancy:
 
 
 def schema_statements() -> list[str]:
-    """Команды schema.sql. 2026-12-24: строки-комментарии «--» убираются ДО деления по «;» - точка с запятой
-    в комментарии резала команду, и схема на чистой базе не создавалась (выкатка 1.2.0)."""
+    """Statements from schema.sql. 2026-12-24: "--" comment lines are removed BEFORE splitting on ";" - a semicolon
+    inside a comment cut a statement in two and the schema failed to create on an empty database (1.2.0 rollout)."""
     text = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
     lines = [line for line in text.splitlines() if not line.lstrip().startswith("--")]
     return [statement.strip() for statement in "\n".join(lines).split(";") if statement.strip()]
@@ -162,7 +162,7 @@ class PostgresStore:
         self.grant_readonly_role()
 
     def grant_readonly_role(self) -> bool:
-        """Права роли только для чтения (Grafana), если такая роль есть. Ошибка не мешает работе."""
+        """Grant privileges to the read-only role (Grafana) if it exists. Failure does not affect operation."""
         try:
             with self._connect() as connection:
                 exists = connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (READONLY_ROLE,)).fetchone()
@@ -171,7 +171,7 @@ class PostgresStore:
                 connection.execute(f'GRANT USAGE ON SCHEMA public TO "{READONLY_ROLE}"')
                 connection.execute(f'GRANT SELECT ON {", ".join(READONLY_TABLES)} TO "{READONLY_ROLE}"')
             return True
-        except Exception as exc:  # noqa: BLE001 - права для дашборда не критичны
+        except Exception as exc:  # noqa: BLE001 - dashboard privileges are not critical
             log.warning("права для %s не выданы: %s: %s", READONLY_ROLE, type(exc).__name__, exc)
             return False
 
@@ -185,10 +185,10 @@ class PostgresStore:
         notify: bool = True,
         notice_data: str | None = None,
     ) -> SaveResult:
-        """Сохраняет письмо и вакансии одной транзакцией.
+        """Save the e-mail and its vacancies in a single transaction.
 
-        notify=False — исторический импорт: новые вакансии попадают в базу
-        (для дедупликации), но сразу помечаются skipped и алертов не будет.
+        notify=False means history import: new vacancies are stored
+        (for deduplication) but immediately marked skipped, so no alerts are sent.
         """
         if email.uid_validity < 0 or email.uid < 1:
             raise ValueError("IMAP UIDVALIDITY must be non-negative and UID must be positive")
@@ -198,7 +198,7 @@ class PostgresStore:
             raise ValueError("parsed emails must contain at least one vacancy")
         if parse_status != "parsed" and vacancies:
             raise ValueError("only parsed emails can contain vacancies")
-        # 2026-12-24: уведомление hh - в очередь алертов (при историческом импорте сразу skipped).
+        # 2026-12-24: hh notifications go to the alert queue (skipped right away during history import).
         notice_state: AlertState | None = ("pending" if notify else "skipped") if parse_status == "notice" else None
 
         with self._connect() as connection:
@@ -262,7 +262,7 @@ class PostgresStore:
                     (email_id,),
                 )
 
-            # 2026-12-24: новые вакансии ждут процесса-фильтра (new), он переводит их в pending/skipped.
+            # 2026-12-24: new vacancies wait for the filter process (new), which moves them to pending/skipped.
             alert_state: AlertState = "new" if notify else "skipped"
             alert_note = None if notify else HISTORY_IMPORT_NOTE
             new_vacancies: list[StoredVacancy] = []
@@ -331,11 +331,11 @@ class PostgresStore:
         )
 
     def pending_alerts(self, limit: int = 100) -> list[StoredVacancy]:
-        """Очередь алертов: вакансии в pending, старые первыми.
+        """Alert queue: pending vacancies, oldest first.
 
-        Отправитель Telegram применяет фильтры (город и т. п.), затем вызывает
-        mark_alerts(): отправленные — sent, отсеянные — skipped с причиной.
-        Если отправка упала, вакансия остаётся pending и уйдёт в следующий проход.
+        The Telegram sender applies filters (city, etc.) and then calls
+        mark_alerts(): sent ones become sent, filtered ones become skipped with a reason.
+        If sending fails, the vacancy stays pending and goes out on the next pass.
         """
         if limit < 1:
             raise ValueError("limit must be positive")
@@ -360,7 +360,7 @@ class PostgresStore:
         *,
         from_state: Literal["new", "pending"] = "pending",
     ) -> int:
-        """Переводит вакансии из from_state (pending; у фильтра - new) в state. Возвращает число изменённых."""
+        """Move vacancies from from_state (pending; new for the filter) to state. Return the number changed."""
         if state not in ("pending", "sent", "skipped") or from_state not in ("new", "pending") or state == from_state:
             raise ValueError("state must be 'sent'/'skipped' (or 'pending' from 'new')")
         ids = [int(vacancy_id) for vacancy_id in vacancy_ids]
@@ -379,7 +379,7 @@ class PostgresStore:
         return len(updated)
 
     def history_import_done(self) -> bool:
-        """Завершён ли исторический импорт (первый проход без алертов)."""
+        """Whether the history import (first pass without alerts) has finished."""
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT 1 FROM service_state WHERE key = 'history_import_done'"
@@ -397,10 +397,10 @@ class PostgresStore:
             )
 
     def known_emails(self, mailbox: str, uid_validity: int) -> dict[int, ParseStatus]:
-        """UID уже сохранённых писем папки -> parse_status.
+        """UIDs of already stored e-mails in the folder -> parse_status.
 
-        Нужно, чтобы не разбирать заново письма, которые остались в папке
-        (непрошедшие проверку отправителя, или перенос не удался в прошлый раз).
+        Used to avoid re-parsing e-mails that remained in the folder
+        (failed the sender check, or the move failed last time).
         """
         with self._connect() as connection:
             rows = connection.execute(
@@ -414,7 +414,7 @@ class PostgresStore:
         return {int(uid): status for uid, status in rows}  # type: ignore[misc]
 
     def stats(self) -> dict[str, object]:
-        """Счётчики для страницы статуса и /metrics (2026-12-10: + разбивка по статусам/источникам)."""
+        """Counters for the status page and /metrics (2026-12-10: + breakdown by status/source)."""
         with self._connect() as connection:
             emails_by_status = dict(
                 connection.execute("SELECT parse_status, count(*) FROM email_messages GROUP BY 1").fetchall()
@@ -439,7 +439,7 @@ class PostgresStore:
         }
 
     def purge_expired_raw_emails(self, days: int = RAW_EMAIL_RETENTION_DAYS) -> int:
-        """Копии писем (.eml) старше days дней. Метаданные писем, вакансии и ключи дублей остаются."""
+        """Delete e-mail copies (.eml) older than days days. E-mail metadata, vacancies and dedupe keys are kept."""
         with self._connect() as connection:
             deleted = connection.execute(
                 """
@@ -451,9 +451,9 @@ class PostgresStore:
             ).fetchall()
         return len(deleted)
 
-    # ------------------------------------------------------------ уведомления hh (2026-12-24)
+    # ------------------------------------------------------------ hh notifications (2026-12-24)
     def pending_notices(self, limit: int = 20) -> list[tuple[int, bytes | None]]:
-        """Очередь уведомлений hh: (id письма, копия письма или None, если копию уже вычистили)."""
+        """hh notification queue: (e-mail id, e-mail copy or None if the copy has already been purged)."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -480,10 +480,10 @@ class PostgresStore:
             ).fetchall()
         return len(updated)
 
-    # ------------------------------------------------------------ названия (1.2.0)
+    # ------------------------------------------------------------ titles (1.2.0)
     def sent_titles(self, keys: Sequence[str], repeat_days: int = 0) -> dict[str, bool]:
-        """Какие названия уже отправлялись: title_key -> priority (была ли вакансия из приоритетного города).
-        repeat_days > 0 - учитываются только отправки за последние repeat_days дней."""
+        """Which titles have already been sent: title_key -> priority (whether a vacancy came from the priority city).
+        With repeat_days > 0, only sends within the last repeat_days days count."""
         keys = [key for key in dict.fromkeys(keys) if key]
         if not keys:
             return {}
@@ -513,8 +513,8 @@ class PostgresStore:
             )
 
     def remember_history_titles(self, priority_city: str | None) -> int:
-        """Названия из писем без алертов (исторический импорт, старая папка «Обработано») считаются
-        уже присланными: до 1.2.0 по ним уходили алерты, повторять их не нужно."""
+        """Titles from e-mails without alerts (history import, the old "Processed" folder) are treated as
+        already sent: before 1.2.0 alerts went out for them, so they should not be repeated."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -532,7 +532,7 @@ class PostgresStore:
         return len(rows)
 
     def known_message_ids(self, message_ids: Sequence[str]) -> dict[str, str | None]:
-        """Какие Message-ID есть в базе -> источник (чистка «Обработано»/«Удалённых»: стираем только свои)."""
+        """Which Message-IDs are in the database -> source ("Processed"/"Trash" cleanup deletes only our own e-mails)."""
         ids = [value for value in dict.fromkeys(message_ids) if value]
         if not ids:
             return {}
@@ -543,9 +543,9 @@ class PostgresStore:
             ).fetchall()
         return {str(row[0]): (str(row[1]) if row[1] is not None else None) for row in rows}
 
-    # ------------------------------------------------------------ фильтр (2026-12-24)
+    # ------------------------------------------------------------ filter (2026-12-24)
     def filter_queue(self, limit: int = 500) -> list[FilterItem]:
-        """Вакансии, ждущие процесса-фильтра (alert_state = 'new'), старые первыми."""
+        """Vacancies waiting for the filter process (alert_state = 'new'), oldest first."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -574,7 +574,7 @@ class PostgresStore:
             ).fetchall()
         return {int(row[0]): str(row[1]) for row in rows}  # type: ignore[arg-type]
 
-    # ------------------------------------------------------------ состояние и отчёты (2026-12-24)
+    # ------------------------------------------------------------ state and reports (2026-12-24)
     def get_state(self, key: str) -> str | None:
         with self._connect() as connection:
             row = connection.execute("SELECT value FROM service_state WHERE key = %s", (key,)).fetchone()
@@ -591,7 +591,7 @@ class PostgresStore:
             )
 
     def week_vacancies(self, since: datetime, until: datetime) -> list[ReportVacancy]:
-        """Вакансии, впервые увиденные в [since, until), без исторического импорта."""
+        """Vacancies first seen in [since, until), excluding history import."""
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -606,7 +606,7 @@ class PostgresStore:
         return [ReportVacancy(*row) for row in rows]  # type: ignore[arg-type]
 
     def week_notices(self, since: datetime, until: datetime) -> list[tuple[str | None, str | None]]:
-        """Уведомления hh за [since, until): (Message-ID, notice_data JSON), без исторического импорта."""
+        """hh notifications in [since, until): (Message-ID, notice_data JSON), excluding history import."""
         with self._connect() as connection:
             rows = connection.execute(
                 """

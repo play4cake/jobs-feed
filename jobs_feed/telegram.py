@@ -1,4 +1,4 @@
-"""Telegram Bot API: отправка сообщений (только стандартная библиотека)."""
+"""Telegram Bot API: sending messages (standard library only)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import urllib.request
 
 
 class TelegramError(RuntimeError):
-    """Сообщение не отправлено. permanent=True - повтор не поможет (400: плохой текст/кнопка)."""
+    """Message was not sent. permanent=True means a retry will not help (400: bad text/button)."""
 
     def __init__(self, message: str, *, permanent: bool = False) -> None:
         super().__init__(message)
@@ -28,7 +28,7 @@ class TelegramClient:
     def send(
         self, text: str, *, button_text: str | None = None, button_url: str | None = None, silent: bool = False
     ) -> int:
-        """Отправляет HTML-сообщение, возвращает message_id. При 429 ждёт retry_after и повторяет один раз."""
+        """Send an HTML message and return its message_id. On 429, wait retry_after and retry once."""
         payload: dict[str, object] = {
             "chat_id": self.chat_id,
             "text": text,
@@ -36,7 +36,7 @@ class TelegramClient:
             "link_preview_options": {"is_disabled": True},
         }
         if silent:
-            # 2026-12-24: «микроалерт» о восстановлении связи - без звука.
+            # 2026-12-24: the "connection restored" micro-alert is sent silently.
             payload["disable_notification"] = True
         if button_text and button_url:
             payload["reply_markup"] = {"inline_keyboard": [[{"text": button_text, "url": button_url}]]}
@@ -48,7 +48,7 @@ class TelegramClient:
                     raise TelegramError(f"Telegram 429: подождать {exc.seconds} с") from None
                 time.sleep(exc.seconds)
             except _NetworkError as exc:
-                # DNS/таймаут: один повтор через 3 с (сообщение могло не уйти - дубль маловероятен и не страшен).
+                # DNS/timeout: retry once after 3 s (the message may not have gone out; a duplicate is unlikely and harmless).
                 if attempt == 2:
                     raise TelegramError(str(exc)) from None
                 time.sleep(3)
@@ -73,7 +73,7 @@ class TelegramClient:
             if exc.code == 429:
                 retry = int((body.get("parameters") or {}).get("retry_after") or 5)
                 raise _RetryAfter(retry) from None
-            # Токен в тексте ошибки не печатаем - только код и описание.
+            # Never include the token in the error text, only the status code and description.
             raise TelegramError(f"Telegram {exc.code}: {description}", permanent=exc.code == 400) from None
         except (urllib.error.URLError, OSError) as exc:
             raise _NetworkError(f"Telegram недоступен: {type(exc).__name__}: {getattr(exc, 'reason', exc)}") from None
@@ -92,3 +92,50 @@ class _RetryAfter(Exception):
 
 class _NetworkError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class VisorSender:
+    """1.4.0 (2026-12-28): ops channel through an alert gateway (POST {url}/v1/send).
+
+    The gateway adds a "jobs-feed · host" signature and keeps its own queue. jobs-feed ops messages are not
+    retried, so there is no waiting: if the gateway rejects the key (401/403) or does not answer, the message goes
+    straight to the ops bot (fallback) marked "⚠️ bypassing the gateway"; 400/413 raise
+    TelegramError(permanent). The gateway does not return a message_id, so 0 is returned.
+    """
+
+    url: str
+    token: str
+    fallback: TelegramClient | None = None
+    timeout: float = 15
+
+    def send(
+        self, text: str, *, button_text: str | None = None, button_url: str | None = None, silent: bool = False
+    ) -> int:
+        payload: dict[str, object] = {"service": "jobs-feed", "text": text,
+                                      "level": "info" if silent else "warn", "silent": silent}
+        if button_text and button_url:
+            payload["reply_markup"] = {"inline_keyboard": [[{"text": button_text, "url": button_url}]]}
+        request = urllib.request.Request(
+            f"{self.url}/v1/send",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                code = response.status
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            code = exc.code
+        except (urllib.error.URLError, OSError, ValueError):
+            code = 0
+        if 200 <= code < 300:
+            return 0
+        if code in (400, 413):
+            raise TelegramError(f"шлюз алертов отверг сообщение: HTTP {code}", permanent=True)
+        if self.fallback is None:
+            raise TelegramError(f"шлюз алертов недоступен (HTTP {code or 'нет ответа'}), бота для прямой отправки нет")
+        why = "не принял ключ" if code in (401, 403) else "недоступен"
+        return self.fallback.send(f"{text}\n<i>⚠️ мимо шлюза: {why}</i>", button_text=button_text,
+                                  button_url=button_url, silent=silent)

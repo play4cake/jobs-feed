@@ -71,7 +71,7 @@ Fill in the first block (mailbox, bot, chat) and set one password for the databa
 
 Before the first real start, look at the mailbox without changing anything (no database writes, no moves, no Telegram). Each way below shows how. **Always give the `dry-run` command**: without a command the image starts the real loop (`run`).
 
-**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<version>` (and `:latest`). No login is needed. To skip the build, pull it (`docker pull ghcr.io/play4cake/jobs-feed:1.3.1` or `podman pull …`) and use that name instead of the locally built `jobs-feed` image in the commands below.
+**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<version>` (and `:latest`). No login is needed. To skip the build, pull it (`docker pull ghcr.io/play4cake/jobs-feed:1.4.0` or `podman pull …`) and use that name instead of the locally built `jobs-feed` image in the commands below.
 
 <a id="en-compose"></a>
 ## 🐳 2a. Docker compose
@@ -229,6 +229,7 @@ All of them are in [.env.example](.env.example) with comments; the code is `jobs
 |---|---|
 | Required | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
 | Service chat | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: failures go there (otherwise only to the log) |
+| Alert gateway (optional) | `TV_URL`, `TV_TOKEN`: ops messages go to `POST <TV_URL>/v1/send` with a Bearer token; if the gateway rejects the key or does not answer, the message goes straight to the ops bot above. Without them — the ops bot directly, as before |
 | Cities | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 = never again) |
 | Filter | `STOP_WORDS_FILE` (empty = off), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
 | Messages | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |
@@ -299,7 +300,7 @@ cp .env.example .env && chmod 600 .env && nano .env
 
 Перед первым настоящим запуском посмотрите ящик без изменений (без записи в базу, переносов и Telegram), в каждом способе ниже показано как. **Команду `dry-run` указывайте обязательно**: без команды образ запускает рабочий цикл (`run`).
 
-**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<версия>` (и `:latest`). Входить в реестр не нужно. Чтобы не собирать образ, скачайте его (`docker pull ghcr.io/play4cake/jobs-feed:1.3.1` или `podman pull …`) и в командах ниже подставляйте это имя вместо собранного локально `jobs-feed`.
+**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<версия>` (и `:latest`). Входить в реестр не нужно. Чтобы не собирать образ, скачайте его (`docker pull ghcr.io/play4cake/jobs-feed:1.4.0` или `podman pull …`) и в командах ниже подставляйте это имя вместо собранного локально `jobs-feed`.
 
 <a id="ru-compose"></a>
 ## 🐳 2а. Docker compose
@@ -457,6 +458,7 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 |---|---|
 | Обязательные | `IMAP_USER`, `IMAP_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DATABASE_URL` |
 | Служебный чат | `TG_BOT_TOKEN`, `TG_CHAT_ID`, `HOST_LABEL`: туда идут сбои (иначе только в журнал) |
+| Шлюз алертов (необязательно) | `TV_URL`, `TV_TOKEN`: служебные сообщения идут в `POST <TV_URL>/v1/send` с ключом Bearer; если шлюз не принял ключ или не ответил — сразу напрямую служебным ботом. Без них — служебный бот напрямую, как раньше |
 | Города | `PRIORITY_CITY`, `DEFAULT_CITY` (Самара), `TITLE_REPEAT_DAYS` (0 — больше никогда) |
 | Фильтр | `STOP_WORDS_FILE` (пусто — выключен), `STOP_WORDS_URL`, `FILTER_INTERVAL`, `FILTER_WAIT` |
 | Сообщения | `HH_NOTICES`, `CONNECTION_ALERTS`, `STARTUP_ALERTS` (main / ops / off), `NEW_MAIL_ALERTS` |

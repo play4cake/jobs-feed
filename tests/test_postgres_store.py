@@ -12,8 +12,8 @@ from jobs_feed.postgres_store import (
     PostgresStore,
 )
 
-# Тесты без настоящего PostgreSQL: FakeConnection отдаёт заранее заданные ответы
-# по порядку вызовов execute() и запоминает SQL с параметрами.
+# Tests without a real PostgreSQL: FakeConnection returns predefined results
+# in the order of execute() calls and records the SQL with its parameters.
 
 
 class FakeResult:
@@ -83,13 +83,13 @@ class PostgresStoreTests(unittest.TestCase):
     def test_new_email_reports_new_and_known_vacancies(self) -> None:
         connection = FakeConnection(
             results=[
-                [(10,)],  # новое письмо
-                [],  # исходное письмо
-                [(20,)],  # вакансия 1 новая
-                [],  # связь
-                [],  # вакансия 2 уже есть (ON CONFLICT)
-                [(21,)],  # поиск существующей вакансии 2
-                [],  # связь
+                [(10,)],  # new e-mail
+                [],  # raw e-mail
+                [(20,)],  # vacancy 1 is new
+                [],  # link
+                [],  # vacancy 2 already exists (ON CONFLICT)
+                [(21,)],  # lookup of existing vacancy 2
+                [],  # link
             ]
         )
         store = PostgresStore(lambda: connection)
@@ -102,7 +102,7 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertEqual([(v.id, v.vacancy) for v in result.new_vacancies], [(20, first)])
         self.assertEqual([(v.id, v.vacancy) for v in result.known_vacancies], [(21, second)])
         self.assertEqual(connection.params_of("INSERT INTO raw_emails"), [(10, EMAIL.raw_message)])
-        # Новые вакансии ждут процесса-фильтра (2026-12-24: new, фильтр переводит в pending/skipped).
+        # New vacancies wait for the filter process (2026-12-24: new; the filter moves them to pending/skipped).
         for params in connection.params_of("INSERT INTO vacancies"):
             self.assertEqual(tuple(params[-5:-2]), ("new", None, "new"))  # type: ignore[index]
 
@@ -119,12 +119,12 @@ class PostgresStoreTests(unittest.TestCase):
     def test_existing_email_and_vacancy_are_linked_without_reinserting_raw(self) -> None:
         connection = FakeConnection(
             results=[
-                [],  # письмо уже есть
-                [(10,)],  # поиск письма
-                [],  # обновление статуса
-                [],  # очистка старых связей
-                [],  # вакансия уже есть
-                [(20,)],  # поиск вакансии
+                [],  # e-mail already exists
+                [(10,)],  # e-mail lookup
+                [],  # status update
+                [],  # removal of old links
+                [],  # vacancy already exists
+                [(20,)],  # vacancy lookup
             ]
         )
         store = PostgresStore(lambda: connection)
@@ -165,7 +165,7 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertIn("AND alert_state = %s", query)
         self.assertEqual(params, ("skipped", "city", [20, 21], "pending"))
 
-        # Процесс-фильтр: new -> pending
+        # Filter process: new -> pending
         connection = FakeConnection(results=[[(22,)]])
         PostgresStore(lambda: connection).mark_alerts([22], "pending", from_state="new")
         self.assertEqual(connection.calls[0][1], ("pending", None, [22], "new"))
@@ -182,7 +182,7 @@ class PostgresStoreTests(unittest.TestCase):
             store.pending_alerts(limit=0)
 
     def test_raw_email_cleanup_uses_seven_day_retention(self) -> None:
-        # 2026-12-24 (1.2.0): 15 -> 7 дней
+        # 2026-12-24 (1.2.0): 15 -> 7 days
         connection = FakeConnection(results=[[(1,), (2,)]])
         store = PostgresStore(lambda: connection)
 
@@ -216,10 +216,10 @@ class PostgresStoreTests(unittest.TestCase):
 
         [params] = connection.params_of("INSERT INTO vacancies")
         self.assertEqual(params[-2], "кассир пятерочка")
-        self.assertIsNone(params[-1])  # card_text: у созданной вручную вакансии нет текста карточки
+        self.assertIsNone(params[-1])  # card_text: a manually created vacancy has no card text
 
     def test_notice_queue(self) -> None:
-        # 2026-12-24: уведомление hh - notice_state pending (история - skipped), у остальных писем NULL.
+        # 2026-12-24: an hh notice gets notice_state pending (history import - skipped), other e-mails get NULL.
         connection = FakeConnection(results=[[(10,)], []])
         store = PostgresStore(lambda: connection)
         store.save_email(EMAIL, parse_status="notice", notice_data='{"kind": "chat"}')
@@ -241,7 +241,7 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertEqual(connection.params_of("UPDATE email_messages SET notice_state")[0], ("sent", 10))
 
     def test_state_and_week_queries(self) -> None:
-        # 2026-12-24: service_state для расписания, очередь фильтра, источник по Message-ID.
+        # 2026-12-24: service_state for the schedule, the filter queue, source by Message-ID.
         connection = FakeConnection(results=[[], [("x",)], [(5, "avito.ru", "Повар", None, "Победа", "Повар 50 000 ₽")],
                                              [(3,)], [("<a@x>", "avito.ru")]])
         store = PostgresStore(lambda: connection)
@@ -291,8 +291,8 @@ class PostgresStoreTests(unittest.TestCase):
 
 
 class SchemaFileTests(unittest.TestCase):
-    """2026-12-24: настоящий schema.sql (не имитация): «;» в комментарии резала команду - на чистой базе падало
-    «syntax error at or near "фильтр"». Каждая команда должна начинаться с SQL, а не с обрывка текста."""
+    """2026-12-24: the real schema.sql (not a mock): a ";" inside a comment split a statement, and a fresh database failed
+    with a syntax error at a word from that comment. Every statement must start with SQL, not with a fragment of text."""
 
     def test_every_statement_is_sql(self) -> None:
         statements = schema_statements()
@@ -308,7 +308,7 @@ if __name__ == "__main__":
 
 
 class ReadonlyRoleTests(unittest.TestCase):
-    """2026-12-10: роль jobfeed_grafana получает SELECT только на разрешённые таблицы."""
+    """2026-12-10: the jobfeed_grafana role gets SELECT only on the allowed tables."""
 
     def test_grants_when_role_exists(self) -> None:
         connection = FakeConnection(results=[[(1,)]])

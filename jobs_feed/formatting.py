@@ -1,4 +1,4 @@
-"""Тексты сообщений Telegram (HTML parse_mode)."""
+"""Telegram message texts (HTML parse_mode)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ BUTTON_TEXT = "Открыть"
 
 def _place(vacancy: Vacancy) -> str | None:
     parts = [part for part in (vacancy.city, vacancy.location) if part]
-    # У Avito location часто уже содержит город - не дублируем.
+    # On Avito the location often already includes the city - do not repeat it.
     if len(parts) == 2 and parts[0].casefold() in parts[1].casefold():
         parts = parts[1:]
     return " · ".join(parts) or None
@@ -24,12 +24,12 @@ def _place(vacancy: Vacancy) -> str | None:
 def _when(vacancy: Vacancy) -> str | None:
     if vacancy.email_date is None:
         return None
-    # Часовой пояс контейнера (TZ=Europe/Samara).
+    # The container's time zone (TZ=Europe/Samara).
     return vacancy.email_date.astimezone().strftime("%d.%m %H:%M")
 
 
 def vacancy_message(vacancy: Vacancy) -> str:
-    """Одна вакансия: заголовок, компания, зарплата, место, источник. Ссылка - кнопкой."""
+    """A single vacancy: title, company, salary, location, source. The link goes into a button."""
     lines = [f"💼 <b>{escape(vacancy.title)}</b>"]
     if vacancy.company:
         lines.append(f"🏢 {escape(vacancy.company)}")
@@ -50,14 +50,14 @@ def button_url(vacancy: Vacancy) -> str | None:
 
 
 def ops_message(host_label: str, title: str, lines: Sequence[str]) -> str:
-    """Служебное сообщение в служебный чат."""
+    """An ops message for the ops chat."""
     body = [f"🟠 <b>jobs-feed · {escape(title)}</b>", f"🖥 {escape(host_label)}"]
     body.extend(escape(line) for line in lines)
     return "\n".join(body)
 
 
 def new_mail_message(by_source: dict[str, int]) -> str:
-    """2026-12-24 (1.2.0): «пришли новые письма» - без деталей, вакансии идут следом отдельными сообщениями."""
+    """2026-12-24 (1.2.0): "new mail arrived" - no details; the vacancies follow as separate messages."""
     total = sum(by_source.values())
     parts = [f"{SOURCE_NAMES.get(source, source)} {count}" for source, count in sorted(by_source.items()) if count]
     tail = f" · {escape(' · '.join(parts))}" if parts else ""
@@ -75,8 +75,8 @@ def _duration(seconds: float) -> str:
 
 
 def connection_message(statuses: Sequence[tuple[str, bool]], down_for: float | None = None) -> str:
-    """2026-12-24 (1.2.0): микроалерт «связь с почтой восстановлена» + статус каждого адреса IMAP.
-    Мелкого шрифта в Telegram нет: адреса моноширинным текстом в цитате (визуально мельче основного)."""
+    """2026-12-24 (1.2.0): a small "mail connection restored" alert plus the status of each IMAP address.
+    Telegram has no small font, so the addresses are monospace text in a blockquote (looks smaller than the body)."""
     head = "🟢 <b>Почта снова на связи</b>"
     if down_for:
         head += f" · не было {_duration(down_for)}"
@@ -84,8 +84,8 @@ def connection_message(statuses: Sequence[tuple[str, bool]], down_for: float | N
     return head + "\n<blockquote>" + "\n".join(rows) + "</blockquote>"
 
 
-# 2026-12-24: уведомления hh.ru (просмотры резюме, приглашения, отказы, чат) - отдельные алерты.
-# Без звука: просмотры и отказы; со звуком: приглашения и сообщения работодателя.
+# 2026-12-24: hh.ru notices (resume views, invitations, rejections, chat) are separate alerts.
+# Silent: views and rejections; with sound: invitations and employer messages.
 NOTICE_SILENT = frozenset({"views_daily", "views", "reject"})
 NOTICE_BUTTONS = {
     "views_daily": "Кто смотрел",
@@ -99,7 +99,7 @@ NOTICE_EMPLOYERS_SHOWN = 10
 
 
 def notice_message(notice: Notice) -> str:
-    """Текст алерта по уведомлению hh или сообщению Авито. Деталей не нашлось - показываем тему письма."""
+    """Alert text for an hh notice or an Avito message. If no details were found, show the e-mail subject."""
     kind = notice.kind
     if kind == "views_daily":
         head = f"👀 <b>Резюме посмотрели: {notice.count}</b> · за день" if notice.count else "👀 <b>Просмотры резюме за день</b>"
@@ -110,7 +110,7 @@ def notice_message(notice: Notice) -> str:
     elif kind == "reject":
         head = "✖️ <b>Отказ по отклику</b>"
     elif kind == "avito_chat":
-        # 2026-12-24: Авито - сообщение в чате (работа или личное - не различаем, польз.: присылать все)
+        # 2026-12-24: Avito chat message (job-related or personal - not distinguished, all are sent)
         head = "💬 <b>Авито: новое сообщение</b>"
         if notice.count:
             head += f" · ещё {notice.count}"
@@ -139,7 +139,7 @@ def notice_message(notice: Notice) -> str:
 
 
 def startup_message(statuses: Sequence[tuple[str, bool]], filter_up: bool | None = None) -> str:
-    """2026-12-24: алерт «скрипт запущен»: вход в каждый адрес IMAP (логин, по очереди) и процесс-фильтр."""
+    """2026-12-24: the "service started" alert: login to each IMAP address (one by one) and the filter process."""
     ok = sum(1 for _, up in statuses if up)
     head = f"🚀 <b>jobs-feed запущен</b> · почта {ok}/{len(statuses)}"
     rows = [f"{'🟢' if up else '🔴'} <code>{escape(host)}</code>" for host, up in statuses]

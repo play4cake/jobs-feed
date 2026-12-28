@@ -21,22 +21,23 @@ def filter_by_city(vacancies: Iterable[Vacancy], city: str) -> list[Vacancy]:
 
 
 def city_matches(vacancy: Vacancy, city: str) -> bool:
-    """Тот же критерий, что filter_by_city, для одной вакансии."""
+    """Same criterion as filter_by_city, for a single vacancy."""
     return vacancy.city is not None and _normalize(city) in _normalize(vacancy.city)
 
 
-# 2026-12-24: стоп-слова (список пользователя) - для Авито и hh.ru. Вакансия не уходит в чат, если слово есть
-# в названии или в тексте её карточки в письме (Авито: зарплата, дата, место; hh: зарплата, компания).
-# Профессии: совпадение по части слова, окончание любое: «Грузчик» ловит «Грузчики», «Водитель» - «Водителя»,
-# составные тоже: «Мойщик» - «Посудомойщик», «Монтажник» - «Шиномонтажник», «Врач» - «Ветврач».
-# Беглая «е» и прилагательные: «Продавец» ловит «Продавца/Продавцы», «Ночной» - «Ночная», «Рабочий» - «Рабочие».
-# Регистр и ё/е не важны, «Укладчик-упаковщик» = «Укладчик упаковщик».
-# Компании (польз. 12-24: «МТС, Мегафон, Сбербанк, Магнит и прочие крупные») - только С НАЧАЛА слова
-# (в файле - раздел «[компании]», в кортеже - префикс «=»): иначе «Лента» ловила бы «кЛИЕНТов».
-# Известный побочный эффект: «Магнит» ловит и «Магнитогорск».
-# Рабочий список - файл STOP_WORDS_FILE (stop-words.txt в образе); эти кортежи - запасные, если файла нет.
-# Оба списка по алфавиту (польз. 12-24). При нескольких совпадениях берётся самое длинное
-# («Разнорабочие» -> «Разнорабочий», а не «Рабочий»).
+# 2026-12-24: stop words (a user-defined list) for Avito and hh.ru. A vacancy is not posted if a word appears
+# in its title or in its card text in the e-mail (Avito: salary, date, location; hh: salary, company).
+# Professions: stem match with any ending, so plural and case forms match ("loader" -> "loaders"),
+# and so do compounds that contain the word ("washer" -> "dishwasher", "fitter" -> "tyre fitter").
+# Russian fleeting vowels and adjective endings are handled too (e.g. "seller" in any case, "night" in any gender).
+# Case and the yo/ye letter variants do not matter; a hyphen equals a space.
+# Companies (large chains, banks and telecoms) match only AT THE START of a word
+# (a COMPANY_SECTION header in the file, a COMPANY_MARK "=" prefix in the tuple): otherwise a short
+# company name would match inside unrelated words (e.g. "Lenta" inside the Russian word for "clients").
+# Known side effect: the "Magnit" chain also matches the city of Magnitogorsk.
+# The working list is the STOP_WORDS_FILE file (stop-words.txt in the image); these tuples are the fallback if the file is missing.
+# Both lists are sorted alphabetically. With several matches the longest one wins
+# ("unskilled workers" -> "unskilled worker", not "worker").
 PROFESSION_STOP_WORDS: tuple[str, ...] = (
     "Автослесарь", "Байер", "Бариста", "Бармен", "Бухгалтер", "Водитель", "Врач", "Выездной", "Газовщик", "Грузчик",
     "Дежурный", "Дизайнер", "Изготовитель", "Инженер", "Кассир", "Кладовщик", "Клиннер", "Комплектовщик",
@@ -69,14 +70,14 @@ def _stem(token: str) -> str:
         return re.escape(token[:-2]) + "(?:ец|ц)"
     if len(token) > 4 and token.endswith(_ADJECTIVE_END):
         return re.escape(token[:-2])
-    # «Слесарь» -> «Слесаря», «Танцовщица» -> «Танцовщицы», «Бариста» -> «Баристы».
+    # Drop a soft-sign/vowel ending so that other case forms match too (e.g. "mechanic" -> "of a mechanic").
     if len(token) > 4 and token.endswith(_SOFT_END):
         return re.escape(token[:-1])
     return re.escape(token)
 
 
 class StopWords:
-    """Поиск стоп-слова в тексте: match() возвращает слово из списка (как его задали) или None."""
+    """Stop-word search in text: match() returns the list word (as configured) or None."""
 
     def __init__(self, words: Iterable[str]) -> None:
         self._patterns: list[tuple[str, re.Pattern[str]]] = []
@@ -87,7 +88,7 @@ class StopWords:
             if tokens:
                 body = r"[\W_]+".join(_stem(token) + r"\w*" for token in tokens)
                 if company:
-                    body = r"(?<![^\W_])" + body  # компания - только с начала слова
+                    body = r"(?<![^\W_])" + body  # company - only at the start of a word
                 self._patterns.append((word, re.compile(body)))
 
     def __bool__(self) -> bool:
@@ -102,7 +103,7 @@ class StopWords:
         for word, pattern in self._patterns:
             found = pattern.search(text)
             if found:
-                # самое длинное совпадение, при равенстве - более длинное слово списка («Сбербанк», а не «Сбер»)
+                # longest match; on a tie, the longer list word wins ("Sberbank" rather than "Sber")
                 candidate = (found.end() - found.start(), len(word), word)
                 if best is None or candidate[:2] > best[:2]:
                     best = candidate
@@ -110,9 +111,9 @@ class StopWords:
 
 
 def load_stop_words(path: str | None) -> tuple[str, ...]:
-    """2026-12-24: список из файла (одно слово/фраза в строке или через запятую, «#» - комментарий).
-    Строки после «[компании]» (или с префиксом «=») - компании, ищутся с начала слова; в результате - с префиксом «=».
-    path пустой - фильтр выключен; файла нет - встроенный DEFAULT_STOP_WORDS."""
+    """2026-12-24: the list from a file (one word/phrase per line or comma-separated, "#" starts a comment).
+    Lines after the COMPANY_SECTION header or with a "=" prefix are companies, matched at the start of a word; returned with a "=" prefix.
+    Empty path - filter disabled; missing file - the built-in DEFAULT_STOP_WORDS."""
     if not path:
         return ()
     try:
