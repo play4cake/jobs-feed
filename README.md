@@ -73,7 +73,9 @@ Fill in the first block (mailbox, bot, chat) and set one password for the databa
 
 Before the first real start, look at the mailbox without changing anything (no database writes, no moves, no Telegram). Each way below shows how. **Always give the `dry-run` command**: without a command the image starts the real loop (`run`).
 
-**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<version>` (and `:latest`). No login is needed. To skip the build, pull it (`docker pull ghcr.io/play4cake/jobs-feed:1.4.0` or `podman pull …`) and use that name instead of the locally built `jobs-feed` image in the commands below.
+**Ready image.** Each release is also published to the GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<version>` (and `:latest`). No login is needed. To skip the build, pull it (`docker pull ghcr.io/play4cake/jobs-feed:1.5.0` or `podman pull …`) and use that name instead of the locally built `jobs-feed` image in the commands below.
+
+**Signed image.** Since 1.5.0 every published image carries a signed build provenance attestation (SLSA): it proves that the image was built by this repository's release workflow from the tagged commit. To check it, run `gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.5.0 --repo play4cake/jobs-feed` (GitHub CLI; the image digest is checked against the attestation).
 
 <a id="en-compose"></a>
 ## 🐳 2a. Docker compose
@@ -304,7 +306,9 @@ cp .env.example .env && chmod 600 .env && nano .env
 
 Перед первым настоящим запуском посмотрите ящик без изменений (без записи в базу, переносов и Telegram), в каждом способе ниже показано как. **Команду `dry-run` указывайте обязательно**: без команды образ запускает рабочий цикл (`run`).
 
-**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<версия>` (и `:latest`). Входить в реестр не нужно. Чтобы не собирать образ, скачайте его (`docker pull ghcr.io/play4cake/jobs-feed:1.4.0` или `podman pull …`) и в командах ниже подставляйте это имя вместо собранного локально `jobs-feed`.
+**Готовый образ.** Каждый релиз публикуется и в GitHub Container Registry: `ghcr.io/play4cake/jobs-feed:<версия>` (и `:latest`). Входить в реестр не нужно. Чтобы не собирать образ, скачайте его (`docker pull ghcr.io/play4cake/jobs-feed:1.5.0` или `podman pull …`) и в командах ниже подставляйте это имя вместо собранного локально `jobs-feed`.
+
+**Подпись образа.** Начиная с 1.5.0 у каждого опубликованного образа есть подписанная аттестация происхождения сборки (SLSA): она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка: `gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.5.0 --repo play4cake/jobs-feed` (GitHub CLI; дайджест образа сверяется с аттестацией).
 
 <a id="ru-compose"></a>
 ## 🐳 2а. Docker compose
