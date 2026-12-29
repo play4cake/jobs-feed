@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#120f26"/><stop offset="0.6" stop-color="#1d1740"/><stop offset="1" stop-color="#2a2159"/>
+    </linearGradient>
+    <linearGradient id="warm" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9a5a"/><stop offset="1" stop-color="#e2557a"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4aa8ff"/><stop offset="1" stop-color="#9a5be0"/>
+    </linearGradient>
+    <pattern id="dots" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="20" cy="20" r="1.2" fill="#b9a8ff"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <rect width="1280" height="320" fill="url(#dots)" opacity="0.13"/>
+  <g transform="translate(196 164)"><path d="M-130 -46 H-96 M-142 -8 H-96 M-126 30 H-96" stroke="#7cc4ff" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/><path d="M-32 -58 V-78 A12 12 0 0 1 -20 -90 H32 A12 12 0 0 1 44 -78 V-58" fill="none" stroke="#7cc4ff" stroke-width="11"/><rect x="-80" y="-58" width="172" height="124" rx="16" fill="#171233" stroke="url(#cool)" stroke-width="11"/><path d="M-74 -46 L6 16 L86 -46" fill="none" stroke="#ffb84d" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/><g transform="translate(92 54)"><circle r="37" fill="#26A5E4" stroke="#1d1740" stroke-width="8"/><path d="M-19 0 L18 -15 L10 18 L0 7 Z" fill="#ffffff"/></g></g>
+  <g font-family="DejaVu Sans, Noto Sans, sans-serif">
+  <text x="400" y="148" font-size="58" font-weight="bold" fill="#ffffff">jobs-feed</text>
+  <text x="403" y="198" font-size="26" fill="#d9d2ff">vacancy emails of hh.ru and Avito, sorted into Telegram</text>
+  <text x="403" y="246" font-size="19" fill="#ffb84d">one message per title · stop words · employer replies · weekly report</text>
+  </g>
+</svg>

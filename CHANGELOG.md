@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- README: a banner, pictures (Telegram messages, weekly report, terminals, diagram) and one row of badges; no code changes.
+
 ## 1.5.0 — 2026-12-28: the city is a setting, neutral stop-word example, signed image
 
 - **No default city.** `DEFAULT_CITY` and `PRIORITY_CITY` are empty by default (was a fixed city). Without `DEFAULT_CITY` a card gets only the city found in it (location line, Avito link, hh address, then any known city in the card text); without `PRIORITY_CITY` no city takes precedence and the first vacancy of a title is sent. Set both to keep the old behaviour.

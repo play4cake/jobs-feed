@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="633" viewBox="0 0 900 633">
+  <!-- Terminal: healthcheck, a part of /status, Prometheus metrics. Fields and names as in jobs-feed 1.5.0, made-up numbers -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#120f26"/><stop offset="1" stop-color="#1d1740"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2159"/><stop offset="1" stop-color="#231b4a"/>
+    </linearGradient>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <rect width="900" height="633" rx="16" fill="url(#bg)"/>
+  <rect x="12" y="12" width="876" height="609" rx="12" fill="#0d0b1c" stroke="#3a3170" filter="url(#sh)"/>
+  <path d="M12 24 A12 12 0 0 1 24 12 H876 A12 12 0 0 1 888 24 V46 H12 Z" fill="url(#bar)"/>
+  <circle cx="34" cy="29" r="6" fill="#ff6f7d"/><circle cx="54" cy="29" r="6" fill="#ffb84d"/><circle cx="74" cy="29" r="6" fill="#5ee6a0"/>
+  <text x="450" y="34" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="13" fill="#c8bdf2" text-anchor="middle">server-1 — jobs-feed: health, status, metrics</text>
+  <g font-family="DejaVu Sans Mono, Noto Sans Mono, monospace" font-size="13" fill="#e6e1ff">
+    <g>
+      <text x="26" y="74"><tspan fill="#5ee6a0">$</tspan> docker exec jobs-feed python -m jobs_feed healthcheck</text>
+      <text x="26" y="93"><tspan fill="#5ee6a0">ok</tspan>, последний успешный проход 74 с назад</text>
+      <text x="26" y="122"><tspan fill="#5ee6a0">$</tspan> curl -s 127.0.0.1:8080/status | jq -c '{healthy, health, passes, failures_in_row, filter}'</text>
+      <text x="26" y="141">{"healthy":<tspan fill="#5ee6a0">true</tspan>,"health":"ok, последний успешный проход 74 с назад","passes":2140,"failures_in_row":0,</text>
+      <text x="26" y="160"> "filter":{"up":<tspan fill="#5ee6a0">true</tspan>,"pid":7,"restarts":0,"healthy":<tspan fill="#5ee6a0">true</tspan>}}</text>
+      <text x="26" y="189"><tspan fill="#5ee6a0">$</tspan> curl -s 127.0.0.1:8080/metrics | grep -E '^jobfeed_(build|up|imap|alerts|db)'</text>
+      <text x="26" y="208">jobfeed_build_info{version="1.5.0"} <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="227">jobfeed_up <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="246">jobfeed_imap_offline <tspan fill="#ffb84d">0</tspan></text>
+      <text x="26" y="265">jobfeed_imap_host_up{host="imap.ya.ru"} <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="284">jobfeed_imap_host_up{host="imap.yandex.com"} <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="303">jobfeed_imap_host_up{host="imap.yandex.ru"} <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="322">jobfeed_alerts_sent_total <tspan fill="#ffb84d">38</tspan></text>
+      <text x="26" y="341">jobfeed_alerts_skipped_total <tspan fill="#ffb84d">9</tspan></text>
+      <text x="26" y="360">jobfeed_alerts_duplicate_total <tspan fill="#ffb84d">9</tspan></text>
+      <text x="26" y="379">jobfeed_alerts_excluded_total <tspan fill="#ffb84d">21</tspan></text>
+      <text x="26" y="398">jobfeed_db_up <tspan fill="#ffb84d">1</tspan></text>
+      <text x="26" y="417">jobfeed_db_emails{status="ignored"} <tspan fill="#ffb84d">58</tspan></text>
+      <text x="26" y="436">jobfeed_db_emails{status="notice"} <tspan fill="#ffb84d">71</tspan></text>
+      <text x="26" y="455">jobfeed_db_emails{status="parsed"} <tspan fill="#ffb84d">283</tspan></text>
+      <text x="26" y="474">jobfeed_db_vacancies{source="avito.ru"} <tspan fill="#ffb84d">994</tspan></text>
+      <text x="26" y="493">jobfeed_db_vacancies{source="hh.ru"} <tspan fill="#ffb84d">636</tspan></text>
+      <text x="26" y="512">jobfeed_db_alerts{state="new"} <tspan fill="#ffb84d">0</tspan></text>
+      <text x="26" y="531">jobfeed_db_alerts{state="pending"} <tspan fill="#ffb84d">0</tspan></text>
+      <text x="26" y="550">jobfeed_db_alerts{state="sent"} <tspan fill="#ffb84d">742</tspan></text>
+      <text x="26" y="569">jobfeed_db_alerts{state="skipped"} <tspan fill="#ffb84d">888</tspan></text>
+      <text x="26" y="588">jobfeed_db_titles_sent <tspan fill="#ffb84d">742</tspan></text>
+    </g>
+    <g><text x="26" y="607" fill="#5ee6a0">$</text><rect x="42" y="596" width="8" height="15" fill="#e6e1ff"/></g>
+  </g>
+</svg>

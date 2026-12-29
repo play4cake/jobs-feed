@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="773" viewBox="0 0 640 773">
+  <!-- Illustration: a Telegram channel with new vacancies; texts as built by jobs-feed 1.5.0 (in Russian) from made-up emails, invented companies -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#171333"/><stop offset="1" stop-color="#120f26"/>
+    </linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2a2159"/><stop offset="1" stop-color="#1d1740"/>
+    </linearGradient>
+    <linearGradient id="av" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4aa8ff"/><stop offset="1" stop-color="#9a5be0"/>
+    </linearGradient>
+    <linearGradient id="bub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2157"/><stop offset="1" stop-color="#231b4a"/>
+    </linearGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="13" cy="13" r="1.1" fill="#b9a8ff" opacity="0.12"/>
+    </pattern>
+    <filter id="sh" x="-5%" y="-10%" width="110%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect width="640" height="773" rx="16" fill="url(#bg)"/>
+  <rect y="64" width="640" height="693" fill="url(#dots)"/>
+  <g font-family="DejaVu Sans, Noto Sans, sans-serif">
+    <path d="M0 16 A16 16 0 0 1 16 0 H624 A16 16 0 0 1 640 16 V64 H0 Z" fill="url(#head)"/>
+    <rect y="63" width="640" height="1" fill="#3a3170"/>
+    <path d="M22 32 L30 24 M22 32 L30 40" stroke="#c8bdf2" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="62" cy="32" r="20" fill="url(#av)"/><g transform="translate(62 32)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="28" font-size="17" font-weight="bold" fill="#ffffff">Вакансии</text>
+    <text x="94" y="49" font-size="13" fill="#a99be0">канал, пишет бот jobs-feed</text>
+    <circle cx="566" cy="30" r="7" fill="none" stroke="#c8bdf2" stroke-width="2"/>
+    <path d="M571 35 L577 41" stroke="#c8bdf2" stroke-width="2.2" stroke-linecap="round"/>
+    <g fill="#c8bdf2"><circle cx="610" cy="24" r="2.2"/><circle cx="610" cy="32" r="2.2"/><circle cx="610" cy="40" r="2.2"/></g>
+    <rect x="273.615" y="76" width="92.7695" height="22" rx="11" fill="#231b4a" opacity="0.9"/>
+    <text x="320" y="91.5" font-size="12" text-anchor="middle" fill="#c8bdf2">Сегодня</text>
+    <rect x="72" y="106" width="544" height="63" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="120" width="3.5" height="35" rx="1.75" fill="#ffb84d"/>
+    <circle cx="44" cy="151" r="16" fill="url(#av)"/><g transform="translate(44 151) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="128" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="153" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📬</tspan> <tspan font-weight="bold" fill="#ffffff">Новые письма: 2</tspan> · Авито 1 · hh.ru 1</text>
+    <text x="602" y="155" font-size="12" text-anchor="end" fill="#8f84c4">09:42</text>
+    <rect x="72" y="181" width="544" height="151" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="195" width="3.5" height="123" rx="1.75" fill="#7cc4ff"/>
+    <circle cx="44" cy="314" r="16" fill="url(#av)"/><g transform="translate(44 314) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="203" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="228" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💼</tspan> <tspan font-weight="bold" fill="#ffffff">Бухгалтер</tspan></text>
+    <text x="94" y="250" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> ООО «Пример»</text>
+    <text x="94" y="272" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💰</tspan> от 56 000 ₽ за месяц</text>
+    <text x="94" y="294" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📍</tspan> Казань</text>
+    <text x="94" y="316" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🔗</tspan> hh.ru · 28.12 09:41</text>
+    <text x="602" y="318" font-size="12" text-anchor="end" fill="#8f84c4">09:42</text>
+    <rect x="72" y="337" width="544" height="34" rx="9" fill="#34296b" stroke="#4a3d8a"/>
+    <text x="344" y="359" font-size="14" font-weight="bold" text-anchor="middle" fill="#ffffff">Открыть</text>
+    <path d="M598 354 L605 347 M600 347 H605 V352" fill="none" stroke="#a99be0" stroke-width="1.6"/>
+    <rect x="72" y="383" width="544" height="151" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="397" width="3.5" height="123" rx="1.75" fill="#7cc4ff"/>
+    <circle cx="44" cy="516" r="16" fill="url(#av)"/><g transform="translate(44 516) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="405" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="430" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💼</tspan> <tspan font-weight="bold" fill="#ffffff">Библиотекарь</tspan></text>
+    <text x="94" y="452" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> Библиотека «Образец»</text>
+    <text x="94" y="474" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💰</tspan> от 47000 до 54000 ₽ за месяц</text>
+    <text x="94" y="496" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📍</tspan> Казань</text>
+    <text x="94" y="518" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🔗</tspan> hh.ru · 28.12 09:41</text>
+    <text x="602" y="520" font-size="12" text-anchor="end" fill="#8f84c4">09:42</text>
+    <rect x="72" y="539" width="544" height="34" rx="9" fill="#34296b" stroke="#4a3d8a"/>
+    <text x="344" y="561" font-size="14" font-weight="bold" text-anchor="middle" fill="#ffffff">Открыть</text>
+    <path d="M598 556 L605 549 M600 549 H605 V554" fill="none" stroke="#a99be0" stroke-width="1.6"/>
+    <rect x="72" y="585" width="544" height="129" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="599" width="3.5" height="101" rx="1.75" fill="#7cc4ff"/>
+    <circle cx="44" cy="696" r="16" fill="url(#av)"/><g transform="translate(44 696) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="607" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="632" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💼</tspan> <tspan font-weight="bold" fill="#ffffff">Пекарь</tspan></text>
+    <text x="94" y="654" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">💰</tspan> 65 000 ₽</text>
+    <text x="94" y="676" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📍</tspan> Казань · Центральная</text>
+    <text x="94" y="698" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🔗</tspan> Авито · 28.12 09:41</text>
+    <text x="602" y="700" font-size="12" text-anchor="end" fill="#8f84c4">09:42</text>
+    <rect x="72" y="719" width="544" height="34" rx="9" fill="#34296b" stroke="#4a3d8a"/>
+    <text x="344" y="741" font-size="14" font-weight="bold" text-anchor="middle" fill="#ffffff">Открыть</text>
+    <path d="M598 736 L605 729 M600 729 H605 V734" fill="none" stroke="#a99be0" stroke-width="1.6"/>
+  </g>
+</svg>
