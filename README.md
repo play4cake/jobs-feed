@@ -1,15 +1,17 @@
-<p align="center"><a href="#english">🇬🇧 English</a> · <a href="#russian">🇷🇺 Русский</a></p>
+<p align="center"><img src="docs/banner.png" alt="jobs-feed" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/hh.ru_·_Avito-vacancies-D6001C" alt="hh.ru and Avito">
-  <img src="https://img.shields.io/badge/Telegram-messages-26A5E4?logo=telegram&logoColor=white" alt="Telegram">
-  <img src="https://img.shields.io/badge/PostgreSQL-storage-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Podman-ready-892CA0?logo=podman&logoColor=white" alt="Podman">
-  <img src="https://img.shields.io/badge/systemd-ready-30D475" alt="systemd">
-  <img src="https://img.shields.io/badge/Prometheus-metrics-E6522C?logo=prometheus&logoColor=white" alt="Prometheus">
-  <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT">
+  <a href="https://github.com/play4cake/jobs-feed/releases"><img src="https://img.shields.io/github/v/release/play4cake/jobs-feed?style=flat-square&amp;color=7cc4ff&amp;labelColor=231b4a" alt="Release"></a>
+  <a href="https://github.com/play4cake/jobs-feed/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/play4cake/jobs-feed/ci.yml?branch=main&amp;label=CI&amp;style=flat-square&amp;labelColor=231b4a" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/play4cake/jobs-feed?style=flat-square&amp;color=a99be0&amp;labelColor=231b4a" alt="License: MIT"></a>
+  <img src="docs/badges/hh-avito.svg" alt="hh.ru and Avito emails">
+  <img src="docs/badges/telegram.svg" alt="Telegram">
+  <img src="docs/badges/postgresql.svg" alt="PostgreSQL">
+  <img src="docs/badges/prometheus.svg" alt="Prometheus metrics">
+  <a href="https://github.com/play4cake/jobs-feed/pkgs/container/jobs-feed"><img src="docs/badges/container-image.svg" alt="Container image: Docker, Podman"></a>
 </p>
+
+<p align="center"><a href="#english">🇬🇧 English</a> · <a href="#russian">🇷🇺 Русский</a></p>
 
 <a id="contents"></a>
 
@@ -50,6 +52,14 @@ Both job sites are Russian, so the messages are in Russian. It is built for one 
 - three IMAP addresses of Yandex are tried one by one, Telegram outages are waited out with a queue in the database;
 - `/status`, `/health` and Prometheus `/metrics`.
 
+<p align="center"><img src="docs/messages-vacancies.png" alt="A Telegram channel: a message about 2 new emails, then three vacancies with company, salary, place and an Open button" width="60%"><br><sub>New vacancies, each with an “Open” button (messages are in Russian; example data)</sub></p>
+
+<p align="center"><img src="docs/messages-notices.png" alt="Telegram messages: who viewed the CV, an invitation, a refusal, a message from an employer and an Avito message, each with a button" width="65%"><br><sub>hh.ru notices and an Avito message; 🔕 marks the silent ones (example data)</sub></p>
+
+<p align="center"><img src="docs/weekly-report.png" alt="Weekly messages: hh.ru and Avito summary, vacancies of the week by title with the stop words button, cleanup of the processed folder" width="70%"><br><sub>Sunday: two reports, and two hours later the cleanup of the processed emails (example data)</sub></p>
+
+<p align="center"><img src="docs/how-it-works.png" alt="How it works: Yandex mailbox with three IMAP addresses, DKIM check and parsing, stop-word filter process, one message per title, sending queue, weekly reports, PostgreSQL, Telegram channel, service chat and the status page" width="100%"></p>
+
 <a id="en-need"></a>
 ## 📦 What you need
 
@@ -86,6 +96,8 @@ docker compose up -d --build                    # PostgreSQL + the service
 docker compose logs -f jobs-feed
 curl -s http://127.0.0.1:8080/health
 ```
+
+<p align="center"><img src="docs/terminal-start.svg" alt="Animated terminal: dry-run lists four emails, docker compose up, the log of the first pass, health" width="95%"><br><sub>dry-run, start, the first pass, health (output is in Russian; example data). A still frame: <a href="docs/terminal-start.png">terminal-start.png</a></sub></p>
 
 The service gets no rights at all: a read-only root file system, no capabilities, 256 MB of memory. Everything it keeps is in PostgreSQL. `/status`, `/health` and `/metrics` are published only on `127.0.0.1:8080`.
 
@@ -209,6 +221,8 @@ Then `DATABASE_URL=postgresql://jobsfeed:change-me@<host>:5432/jobsfeed`. With c
 - `/health`: 200 or 503. Healthy while the last successful pass (database + Telegram) is at most 15 minutes old (`HEALTH_MAX_AGE`). A pass without IMAP still counts: a mail outage does not make the service unhealthy;
 - `/metrics`: Prometheus, all named `jobfeed_*`.
 
+<p align="center"><img src="docs/terminal-status.png" alt="Terminal: healthcheck, a part of the /status JSON and the jobfeed_* metrics: version, IMAP addresses, alerts, emails and vacancies in the database" width="85%"><br><sub>healthcheck, a part of <code>/status</code> and of <code>/metrics</code> (example data)</sub></p>
+
 Keep this port on a private network. If you use `STOP_WORDS_URL`, open only that one path on your reverse proxy.
 
 <a id="en-commands"></a>
@@ -246,7 +260,7 @@ All of them are in [.env.example](.env.example) with comments; the code is `jobs
 ## 🔒 Safety
 
 - The settings file holds the mail password and the bot token: `chmod 600`, never in git (`.gitignore` has it).
-- Only emails from hh.ru and Avito with `dkim=pass` from the Yandex server are taken as alerts and notices. Buttons go only to `hh.ru` / `avito.ru` and never carry the auto-login parameters of the emails.
+- Only emails from hh.ru and Avito with `dkim=pass` from the Yandex server are taken as alerts and notices. Buttons go only to `hh.ru` / `avito.ru`. The hh.ru links are stripped of their parameters (auto-login tokens can be there); the Avito vacancy link keeps its parameters, because Avito does not open the ad without them.
 - The container is read-only, without capabilities, as user 65534; the unit without containers runs as a dynamic user with a read-only system.
 - The status port gives counters and vacancy titles, no secrets, but keep it private anyway.
 
@@ -282,6 +296,12 @@ They also run during the image build: if they fail, there is no image. `tests/te
 - отправитель проверяется по DKIM: поддельное «приглашение» не придёт;
 - три адреса IMAP Яндекса по очереди; если Telegram недоступен, вакансии ждут в очереди в базе;
 - `/status`, `/health` и `/metrics` для Prometheus.
+
+<p align="center"><img src="docs/messages-vacancies.png" alt="Канал Telegram: сообщение о двух новых письмах, затем три вакансии с компанией, зарплатой, местом и кнопкой «Открыть»" width="60%"><br><sub>Новые вакансии, у каждой кнопка «Открыть» (данные вымышленные)</sub></p>
+
+<p align="center"><img src="docs/messages-notices.png" alt="Сообщения Telegram: кто смотрел резюме, приглашение, отказ, сообщение работодателя и сообщение Авито, у каждого своя кнопка" width="65%"><br><sub>Уведомления hh.ru и сообщение Авито; 🔕 — без звука (данные вымышленные)</sub></p>
+
+<p align="center"><img src="docs/weekly-report.png" alt="Недельные сообщения: сводка hh.ru и Авито, вакансии за неделю по названиям с кнопкой «Стоп-слова», чистка папки «Обработано»" width="70%"><br><sub>Воскресенье: две сводки, через два часа — чистка обработанных писем (данные вымышленные)</sub></p>
 
 <a id="ru-need"></a>
 ## 📦 Что нужно
@@ -319,6 +339,8 @@ docker compose up -d --build                    # PostgreSQL + сервис
 docker compose logs -f jobs-feed
 curl -s http://127.0.0.1:8080/health
 ```
+
+<p align="center"><img src="docs/terminal-start.svg" alt="Анимированный терминал: dry-run показывает четыре письма, docker compose up, журнал первого прохода, health" width="95%"><br><sub>dry-run, запуск, первый проход, health (данные вымышленные). Статичный кадр: <a href="docs/terminal-start.png">terminal-start.png</a></sub></p>
 
 У сервиса нет никаких прав: корневая файловая система только для чтения, без capabilities, 256 МБ памяти. Всё, что он хранит, лежит в PostgreSQL. `/status`, `/health` и `/metrics` опубликованы только на `127.0.0.1:8080`.
 
@@ -442,6 +464,8 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 - `/health`: 200 или 503. Сервис healthy, пока последний успешный проход (база + Telegram) был не больше 15 минут назад (`HEALTH_MAX_AGE`). Проход без IMAP тоже считается: сбой почты не делает сервис unhealthy;
 - `/metrics`: Prometheus, всё с префиксом `jobfeed_*`.
 
+<p align="center"><img src="docs/terminal-status.png" alt="Терминал: healthcheck, часть JSON из /status и метрики jobfeed_*: версия, адреса IMAP, алерты, письма и вакансии в базе" width="85%"><br><sub>healthcheck, часть <code>/status</code> и <code>/metrics</code> (данные вымышленные)</sub></p>
+
 Порт держите во внутренней сети. Если задан `STOP_WORDS_URL`, на обратном прокси наружу открывайте только этот путь.
 
 <a id="ru-commands"></a>
@@ -478,6 +502,8 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 <a id="ru-how"></a>
 ## ⚙️ Как работает
 
+<p align="center"><img src="docs/how-it-works.png" alt="Как работает: ящик Яндекса с тремя адресами IMAP, проверка DKIM и разбор, процесс-фильтр стоп-слов, одно сообщение на название, очередь отправки, недельные сводки, PostgreSQL, канал Telegram, служебный чат и страница статуса" width="100%"><br><sub>Схема (подписи на английском)</sub></p>
+
 В контейнере (или юните) два процесса: основной (почта, алерты, расписание, страница статуса) и **процесс-фильтр стоп-слов** (`python -m jobs_feed filter`). Основной запускает фильтр сам и перезапускает через 10 с, если тот упал; фильтр лежит дольше минуты — сервис unhealthy.
 
 **При запуске** основной процесс входит в каждый адрес IMAP по очереди с паузой 10 с и присылает беззвучное «🚀 jobs-feed запущен · почта 3/3» со статусом каждого адреса и фильтра.
@@ -508,7 +534,7 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 ## 🔒 Безопасность
 
 - В файле настроек пароль почты и токен бота: `chmod 600`, в git его нет (`.gitignore`).
-- Алертами и уведомлениями считаются только письма hh.ru и Авито с `dkim=pass` от сервера Яндекса. Кнопки ведут только на `hh.ru` / `avito.ru` и никогда не несут параметров автовхода из писем.
+- Алертами и уведомлениями считаются только письма hh.ru и Авито с `dkim=pass` от сервера Яндекса. Кнопки ведут только на `hh.ru` / `avito.ru`. Из ссылок hh.ru параметры убираются (там бывают токены автовхода); ссылка на вакансию Авито остаётся с параметрами: без них Авито не открывает объявление.
 - Контейнер только для чтения, без capabilities, с UID 65534; юнит без контейнеров — под динамической учётной записью systemd, система для него только для чтения.
 - Порт статуса отдаёт счётчики и названия вакансий, без секретов, но всё равно держите его во внутренней сети.
 

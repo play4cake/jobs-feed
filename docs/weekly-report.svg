@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="822" viewBox="0 0 740 822">
+  <!-- Illustration: the weekly reports and the cleanup two hours later; texts as built by jobs-feed 1.5.0 (in Russian) from made-up emails, invented companies -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#171333"/><stop offset="1" stop-color="#120f26"/>
+    </linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2a2159"/><stop offset="1" stop-color="#1d1740"/>
+    </linearGradient>
+    <linearGradient id="av" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4aa8ff"/><stop offset="1" stop-color="#9a5be0"/>
+    </linearGradient>
+    <linearGradient id="bub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2157"/><stop offset="1" stop-color="#231b4a"/>
+    </linearGradient>
+    <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="13" cy="13" r="1.1" fill="#b9a8ff" opacity="0.12"/>
+    </pattern>
+    <filter id="sh" x="-5%" y="-10%" width="110%" height="125%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect width="740" height="822" rx="16" fill="url(#bg)"/>
+  <rect y="64" width="740" height="742" fill="url(#dots)"/>
+  <g font-family="DejaVu Sans, Noto Sans, sans-serif">
+    <path d="M0 16 A16 16 0 0 1 16 0 H724 A16 16 0 0 1 740 16 V64 H0 Z" fill="url(#head)"/>
+    <rect y="63" width="740" height="1" fill="#3a3170"/>
+    <path d="M22 32 L30 24 M22 32 L30 40" stroke="#c8bdf2" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="62" cy="32" r="20" fill="url(#av)"/><g transform="translate(62 32)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="28" font-size="17" font-weight="bold" fill="#ffffff">Вакансии</text>
+    <text x="94" y="49" font-size="13" fill="#a99be0">канал, пишет бот jobs-feed</text>
+    <circle cx="666" cy="30" r="7" fill="none" stroke="#c8bdf2" stroke-width="2"/>
+    <path d="M671 35 L677 41" stroke="#c8bdf2" stroke-width="2.2" stroke-linecap="round"/>
+    <g fill="#c8bdf2"><circle cx="710" cy="24" r="2.2"/><circle cx="710" cy="32" r="2.2"/><circle cx="710" cy="40" r="2.2"/></g>
+    <rect x="314.199" y="76" width="111.602" height="22" rx="11" fill="#231b4a" opacity="0.9"/>
+    <text x="370" y="91.5" font-size="12" text-anchor="middle" fill="#c8bdf2">27 декабря</text>
+    <rect x="72" y="106" width="644" height="260" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="120" width="3.5" height="232" rx="1.75" fill="#5ee6a0"/>
+    <circle cx="44" cy="348" r="16" fill="url(#av)"/><g transform="translate(44 348) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="128" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="153" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📊</tspan> <tspan font-weight="bold" fill="#ffffff">hh.ru и Авито за неделю</tspan> · 20.12–27.12</text>
+    <text x="94" y="175" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">👀</tspan> Просмотры резюме: 8 по 2 сводкам</text>
+    <text x="94" y="197" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">👀</tspan> Моментальных уведомлений о просмотрах: 1</text>
+    <rect x="94" y="205" width="608" height="54" rx="6" fill="#7cc4ff" fill-opacity="0.09"/>
+    <rect x="94" y="205" width="3" height="54" rx="1.5" fill="#7cc4ff"/>
+    <text x="108" y="225" font-size="14.5" fill="#e2dcff"><tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> ООО «Пример» ×2 · <tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> Пекарня «Образец» ×2 · <tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> Кафе «Пример» · </text>
+    <text x="108" y="246" font-size="14.5" fill="#e2dcff"><tspan font-family="Noto Color Emoji, sans-serif">🏢</tspan> Библиотека «Образец»</text>
+    <text x="94" y="284" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🎉</tspan> Приглашения: 1</text>
+    <rect x="94" y="292" width="608" height="33" rx="6" fill="#7cc4ff" fill-opacity="0.09"/>
+    <rect x="94" y="292" width="3" height="33" rx="1.5" fill="#7cc4ff"/>
+    <text x="108" y="312" font-size="14.5" fill="#e2dcff">Администратор — Пекарня «Образец»</text>
+    <text x="94" y="350" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">✖️</tspan> Отказы: 2 · <tspan font-family="Noto Color Emoji, sans-serif">💬</tspan> Сообщения: 1 · <tspan font-family="Noto Color Emoji, sans-serif">💬</tspan> Сообщения Авито: 2</text>
+    <text x="702" y="352" font-size="12" text-anchor="end" fill="#8f84c4">10:00</text>
+    <rect x="72" y="378" width="644" height="227" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="392" width="3.5" height="199" rx="1.75" fill="#7cc4ff"/>
+    <circle cx="44" cy="587" r="16" fill="url(#av)"/><g transform="translate(44 587) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="400" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="425" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">📊</tspan> <tspan font-weight="bold" fill="#ffffff">Вакансии за неделю</tspan> · 20.12–27.12</text>
+    <text x="94" y="447" font-size="15" fill="#f1eeff">Всего 13: Авито 6 · hh.ru 7 · названий 5</text>
+    <text x="94" y="469" font-size="15" fill="#f1eeff">Отсеяно стоп-словами: 7</text>
+    <text x="94" y="501" font-size="15" fill="#f1eeff">1. <tspan font-weight="bold" fill="#ffffff">Пекарь</tspan> — 5 (Авито 4 · hh.ru 1): Центральная, Парковая, Заречная +2</text>
+    <text x="94" y="523" font-size="15" fill="#f1eeff">2. <tspan font-weight="bold" fill="#ffffff">Бухгалтер</tspan> — 3 (hh.ru): Казань</text>
+    <text x="94" y="545" font-size="15" fill="#f1eeff">3. <tspan font-weight="bold" fill="#ffffff">Администратор</tspan> — 2 (hh.ru): Казань</text>
+    <text x="94" y="567" font-size="15" fill="#f1eeff">4. <tspan font-weight="bold" fill="#ffffff">Библиотекарь</tspan> — 2 (Авито 1 · hh.ru 1): Парковая, Казань</text>
+    <text x="94" y="589" font-size="15" fill="#f1eeff">5. <tspan font-weight="bold" fill="#ffffff">Флорист</tspan> — 1 (Авито): Садовая</text>
+    <text x="702" y="591" font-size="12" text-anchor="end" fill="#8f84c4">10:00</text>
+    <rect x="72" y="610" width="644" height="34" rx="9" fill="#34296b" stroke="#4a3d8a"/>
+    <text x="394" y="632" font-size="14" font-weight="bold" text-anchor="middle" fill="#ffffff"><tspan font-family="Noto Color Emoji, sans-serif">🚫</tspan> Стоп-слова</text>
+    <path d="M698 627 L705 620 M700 620 H705 V625" fill="none" stroke="#a99be0" stroke-width="1.6"/>
+    <rect x="72" y="656" width="644" height="146" rx="14" fill="url(#bub)" stroke="#3a3170" filter="url(#sh)"/>
+    <rect x="82" y="670" width="3.5" height="118" rx="1.75" fill="#c49bff"/>
+    <circle cx="44" cy="784" r="16" fill="url(#av)"/><g transform="translate(44 784) scale(0.8)"><rect x="-9" y="-4.5" width="18" height="12.5" rx="2" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M-3.5 -5 V-8 H3.5 V-5 M-9 1 H9" fill="none" stroke="#ffffff" stroke-width="1.8"/><path d="M0 -0.5 V3" stroke="#ffe08a" stroke-width="2.4"/></g>
+    <text x="94" y="678" font-size="13" font-weight="bold" fill="#7cc4ff">Вакансии</text>
+    <text x="94" y="703" font-size="15" fill="#f1eeff"><tspan font-family="Noto Color Emoji, sans-serif">🧹</tspan> <tspan font-weight="bold" fill="#ffffff">Чистка «Обработано»</tspan> · удалено писем: 23</text>
+    <rect x="94" y="711" width="608" height="54" rx="6" fill="#7cc4ff" fill-opacity="0.09"/>
+    <rect x="94" y="711" width="3" height="54" rx="1.5" fill="#7cc4ff"/>
+    <text x="108" y="731" font-size="14.5" fill="#e2dcff">Авито 9 · hh.ru 14</text>
+    <text x="108" y="752" font-size="14.5" fill="#e2dcff">из «Удалённых»: 2</text>
+    <text x="702" y="788" font-size="12" text-anchor="end" fill="#8f84c4"><tspan font-family="Noto Color Emoji, sans-serif">🔕</tspan> 12:00</text>
+  </g>
+</svg>

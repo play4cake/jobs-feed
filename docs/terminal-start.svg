@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="662" viewBox="0 0 1000 662">
+  <!-- Animated terminal: dry-run, start, log, health. Output as printed by jobs-feed 1.5.0 (in Russian), made-up emails. With prefers-reduced-motion everything is shown at once -->
+  <style>
+    .s { animation-duration: 16s; animation-timing-function: steps(1, end); animation-iteration-count: infinite; animation-fill-mode: both; }
+    .s1 { animation-name: k1; } @keyframes k1 { 0% { opacity: 0; } 3% { opacity: 1; } 97% { opacity: 0; } }
+    .s2 { animation-name: k2; } @keyframes k2 { 0% { opacity: 0; } 10% { opacity: 1; } 97% { opacity: 0; } }
+    .s3 { animation-name: k3; } @keyframes k3 { 0% { opacity: 0; } 16% { opacity: 1; } 97% { opacity: 0; } }
+    .s4 { animation-name: k4; } @keyframes k4 { 0% { opacity: 0; } 32% { opacity: 1; } 97% { opacity: 0; } }
+    .s5 { animation-name: k5; } @keyframes k5 { 0% { opacity: 0; } 39% { opacity: 1; } 97% { opacity: 0; } }
+    .s6 { animation-name: k6; } @keyframes k6 { 0% { opacity: 0; } 47% { opacity: 1; } 97% { opacity: 0; } }
+    .s7 { animation-name: k7; } @keyframes k7 { 0% { opacity: 0; } 51% { opacity: 1; } 97% { opacity: 0; } }
+    .s8 { animation-name: k8; } @keyframes k8 { 0% { opacity: 0; } 61% { opacity: 1; } 97% { opacity: 0; } }
+    .s9 { animation-name: k9; } @keyframes k9 { 0% { opacity: 0; } 69% { opacity: 1; } 97% { opacity: 0; } }
+    .s10 { animation-name: k10; } @keyframes k10 { 0% { opacity: 0; } 75% { opacity: 1; } 97% { opacity: 0; } }
+    .s11 { animation-name: k11; } @keyframes k11 { 0% { opacity: 0; } 84% { opacity: 1; } 97% { opacity: 0; } }
+    .s12 { animation-name: k12; } @keyframes k12 { 0% { opacity: 0; } 87% { opacity: 1; } 97% { opacity: 0; } }
+    .s13 { animation-name: k13; } @keyframes k13 { 0% { opacity: 0; } 93% { opacity: 1; } 97% { opacity: 0; } }
+    .blink { animation: blink 1s steps(1, end) infinite; }
+    @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .s, .blink { animation: none !important; opacity: 1 !important; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#120f26"/><stop offset="1" stop-color="#1d1740"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2159"/><stop offset="1" stop-color="#231b4a"/>
+    </linearGradient>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <rect width="1000" height="662" rx="16" fill="url(#bg)"/>
+  <rect x="12" y="12" width="976" height="638" rx="12" fill="#0d0b1c" stroke="#3a3170" filter="url(#sh)"/>
+  <path d="M12 24 A12 12 0 0 1 24 12 H976 A12 12 0 0 1 988 24 V46 H12 Z" fill="url(#bar)"/>
+  <circle cx="34" cy="29" r="6" fill="#ff6f7d"/><circle cx="54" cy="29" r="6" fill="#ffb84d"/><circle cx="74" cy="29" r="6" fill="#5ee6a0"/>
+  <text x="500" y="34" font-family="DejaVu Sans, Noto Sans, sans-serif" font-size="13" fill="#c8bdf2" text-anchor="middle">server-1 — jobs-feed: look at the mailbox, start, the first pass</text>
+  <g font-family="DejaVu Sans Mono, Noto Sans Mono, monospace" font-size="13" fill="#e6e1ff">
+    <g class="s s1">
+      <text x="26" y="74"><tspan fill="#5ee6a0">$</tspan> docker compose run --rm jobs-feed dry-run       <tspan fill="#8f84c4"># look at the mailbox, change nothing</tspan></text>
+    </g>
+    <g class="s s2">
+      <text x="26" y="93"># IMAP imap.yandex.ru: <tspan fill="#5ee6a0">ok</tspan></text>
+      <text x="26" y="112"># IMAP imap.ya.ru: <tspan fill="#5ee6a0">ok</tspan></text>
+      <text x="26" y="131"># IMAP imap.yandex.com: <tspan fill="#5ee6a0">ok</tspan></text>
+    </g>
+    <g class="s s3">
+      <text x="26" y="150"># INBOX UIDVALIDITY=7, писем hh/Avito: 4</text>
+      <text x="26" y="169">101     hh.ru   <tspan fill="#5ee6a0">parsed</tspan>  3       Обработано      Подходящие вакансии для резюме          <tspan fill="#ffb84d">стоп 1 (Грузчик…)</tspan></text>
+      <text x="26" y="188">102     avito.ru        <tspan fill="#5ee6a0">parsed</tspan>  2       Обработано      Новые объявления</text>
+      <text x="26" y="207">103     hh.ru   <tspan fill="#7cc4ff">notice:invite</tspan>   0       Обработано      Приглашение на вакансию «Администратор»</text>
+      <text x="26" y="226">104     avito.ru        <tspan fill="#8f84c4">ignored</tspan> 0       (остаётся)      Новый вход в профиль    не рассылка вакансий</text>
+      <text x="26" y="245"># итого: {'parsed': 2, 'notice': 1, 'ignored': 1}, карточек 5</text>
+    </g>
+    <g class="s s4">
+      <text x="26" y="274"><tspan fill="#5ee6a0">$</tspan> docker compose up -d --build                    <tspan fill="#8f84c4"># PostgreSQL + the service</tspan></text>
+    </g>
+    <g class="s s5">
+      <text x="26" y="293"> <tspan fill="#5ee6a0">✔</tspan> Container jobs-feed-postgres  <tspan fill="#5ee6a0">Healthy</tspan></text>
+      <text x="26" y="312"> <tspan fill="#5ee6a0">✔</tspan> Container jobs-feed           <tspan fill="#5ee6a0">Started</tspan></text>
+    </g>
+    <g class="s s6">
+      <text x="26" y="341"><tspan fill="#5ee6a0">$</tspan> docker compose logs -f jobs-feed</text>
+    </g>
+    <g class="s s7">
+      <text x="26" y="360"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO jobs-feed запущен: статус 0.0.0.0:8080, интервал 120 с,</text>
+      <text x="26" y="379">                  IMAP imap.yandex.ru, imap.ya.ru, imap.yandex.com</text>
+      <text x="26" y="398"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO процесс-фильтр запущен, файл /app/stop-words.txt</text>
+      <text x="26" y="417"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO стоп-слов: 7 (/app/stop-words.txt)</text>
+      <text x="26" y="436"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO запуск: вход в IMAP imap.yandex.ru <tspan fill="#5ee6a0">ok</tspan>, imap.ya.ru <tspan fill="#5ee6a0">ok</tspan>, imap.yandex.com <tspan fill="#5ee6a0">ok</tspan></text>
+    </g>
+    <g class="s s8">
+      <text x="26" y="455"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO письмо INBOX uid=101 hh.ru: parsed, вакансий 3 (новых 3)</text>
+      <text x="26" y="474"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO письмо INBOX uid=102 avito.ru: parsed, вакансий 2 (новых 2)</text>
+      <text x="26" y="493"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO письмо INBOX uid=103 hh.ru: notice, вакансий 0 (новых 0)</text>
+      <text x="26" y="512"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO письмо INBOX uid=104 avito.ru: ignored, вакансий 0 (новых 0) - не рассылка вакансий</text>
+    </g>
+    <g class="s s9">
+      <text x="26" y="531"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO фильтр: в чат 4, <tspan fill="#ffb84d">отсеяно 1 (Грузчик 1)</tspan></text>
+    </g>
+    <g class="s s10">
+      <text x="26" y="550"><tspan fill="#8f84c4">jobs-feed  |</tspan> INFO проход: IMAP imap.yandex.ru, писем 4 (удалено 0), вакансий новых 5, <tspan fill="#5ee6a0">отправлено 3</tspan>,</text>
+      <text x="26" y="569">                  склеено 1, стоп-слова 1, уведомлений hh 1</text>
+    </g>
+    <g class="s s11">
+      <text x="26" y="598"><tspan fill="#5ee6a0">$</tspan> curl -s http://127.0.0.1:8080/health</text>
+    </g>
+    <g class="s s12">
+      <text x="26" y="617"><tspan fill="#5ee6a0">ok</tspan>, последний успешный проход 41 с назад</text>
+    </g>
+    <g class="s s13"><text x="26" y="636" fill="#5ee6a0">$</text><rect class="blink" x="42" y="625" width="8" height="15" fill="#e6e1ff"/></g>
+  </g>
+</svg>
