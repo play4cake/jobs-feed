@@ -1,4 +1,6 @@
-"""Main loop against fakes: in-memory mailbox, store and Telegram."""
+"""EN: Main loop against fakes: in-memory mailbox, store and Telegram.
+RU: Основной цикл на подделках: почтовый ящик, хранилище и Telegram в памяти.
+"""
 
 from __future__ import annotations
 
@@ -37,17 +39,21 @@ ENV = {
     "TELEGRAM_BOT_TOKEN": "token",
     "TELEGRAM_CHAT_ID": "-100",
     "ALERT_SEND_GAP_MS": "0",
-    # Stop words are disabled in the general tests (they use cashier titles); StopWordTests covers them.
+    # EN: Stop words are disabled in the general tests (they use cashier titles); StopWordTests covers them.
+    # RU: Стоп-слова в общих тестах выключены (там вакансии кассиров); их проверяет StopWordTests.
     "STOP_WORDS_FILE": "",
-    # Weekly reports and the "Processed" cleanup are tested only in WeeklyTests.
+    # EN: Weekly reports and the "Processed" cleanup are tested only in WeeklyTests.
+    # RU: Недельные сводки и чистка «Обработано» проверяются только в WeeklyTests.
     "WEEKLY_REPORT": "off",
     "REPORT_TZ": "Europe/Moscow",
-    # The city of the saved searches and the priority city (no default city).
+    # EN: The city of the saved searches and the priority city (no default city).
+    # RU: Город сохранённых поисков и приоритетный город (умолчания нет).
     "DEFAULT_CITY": "Казань",
     "PRIORITY_CITY": "Казань",
 }
 
-# Stop words for the matcher tests: word forms, compounds, companies at the start of a word, the longest match.
+# EN: Stop words for the matcher tests: word forms, compounds, companies at the start of a word, the longest match.
+# RU: Стоп-слова для тестов сопоставления: формы слова, составные, компании с начала слова, самое длинное совпадение.
 TEST_STOP_WORDS: tuple[str, ...] = (
     "Автослесарь", "Бухгалтер", "Грузчик", "Кладовщик", "Монтажник", "Монтер", "Мойщик", "Ночной", "Оператор", "Повар",
     "Приемосдатчик", "Продавец", "Рабочий", "Разнорабочий", "Слесарь", "Танцовщица", "Торговый агент",
@@ -96,9 +102,13 @@ def spoofed_email(subject: str = "Подходящие вакансии для �
 
 
 class FakeMailbox:
-    """In-memory mailbox: folder -> {uid: message}. messages is the INBOX (as in older tests)."""
+    """EN: In-memory mailbox: folder -> {uid: message}. messages is the INBOX (as in older tests).
+    RU: Ящик в памяти: папка -> {uid: письмо}. messages - это INBOX (как раньше в тестах).
+    """
 
-    TRASH = "&BCMENAQwBDsENQQ9BD0ESwQ1-"  # "Trash" (Russian «Удаленные») in modified UTF-7, the name as LIST returns it
+    # EN: the "Trash" folder in modified UTF-7, the name as LIST returns it
+    # RU: папка «Удаленные» в modified UTF-7, имя как отдаёт LIST
+    TRASH = "&BCMENAQwBDsENQQ9BD0ESwQ1-"
 
     def __init__(self, messages: dict[int, bytes], uid_validity: int = 7) -> None:
         self.boxes: dict[str, dict[int, bytes]] = {"INBOX": dict(messages)}
@@ -149,7 +159,7 @@ class FakeMailbox:
     def move(self, uids, folder: str) -> int:
         assert folder in self.folders, "папка не создана перед переносом"
         uids = [uids] if isinstance(uids, int) else list(uids)
-        self.moves.append((folder, uids))  # 2026-12-24: one command per folder
+        self.moves.append((folder, uids))  # 2026-12-24: one command per folder · 2026-12-24: одна команда на папку
         for uid in uids:
             self.folders[folder].append(uid)
             self.boxes[folder][uid] = self.boxes[self.selected].pop(uid)
@@ -203,7 +213,8 @@ class FakeStore:
                 row = {
                     "id": len(self.vacancies) + 1,
                     "vacancy": vacancy,
-                    # 2026-12-24: new ones wait for the filter process (new)
+                    # EN: 2026-12-24: new ones wait for the filter process (new)
+                    # RU: 2026-12-24: новые ждут процесса-фильтра (new)
                     "state": "new" if notify else "skipped",
                     "note": None if notify else "history-import",
                 }
@@ -246,7 +257,8 @@ class FakeStore:
         self.state[key] = value
 
     def week_vacancies(self, since, until):
-        # Time is not modelled: all vacancies except the history import.
+        # EN: Time is not modelled: all vacancies except the history import.
+        # RU: Время не моделируем: все вакансии кроме исторического импорта.
         return [ReportVacancy(row["vacancy"].source, row["vacancy"].source_id, row["vacancy"].title,  # type: ignore[union-attr]
                               row["vacancy"].title_key, row["vacancy"].city, row["vacancy"].location,  # type: ignore[union-attr]
                               row["vacancy"].salary, str(row["state"]), row["note"])  # type: ignore[union-attr, arg-type]
@@ -314,7 +326,8 @@ def make_runner(mailbox: FakeMailbox, store: FakeStore, telegram: FakeTelegram |
     settings = load_settings({**ENV, **env})
     telegram = telegram or FakeTelegram()
     ops = ops or FakeTelegram()
-    # In tests the filter process runs synchronously, on the main process's "kick".
+    # EN: In tests the filter process runs synchronously, on the main process's "kick".
+    # RU: Процесс-фильтр в тестах - синхронно, по «пинку» основного процесса.
     service = FilterService(store, settings.stop_words_file)
     runner = Runner(settings, store, lambda host: mailbox, telegram, ops, probe=probe or (lambda host: None),
                     sleep=(sleeps.append if sleeps is not None else lambda _: None),
@@ -323,12 +336,16 @@ def make_runner(mailbox: FakeMailbox, store: FakeStore, telegram: FakeTelegram |
 
 
 def only_vacancies(telegram: FakeTelegram) -> list[dict[str, object]]:
-    """Vacancy messages (excluding the «📬» new-mail message and connectivity messages)."""
+    """EN: Vacancy messages (excluding the «📬» new-mail message and connectivity messages).
+    RU: Сообщения о вакансиях (без «📬» о новых письмах и сообщений о связи).
+    """
     return [m for m in telegram.sent if not str(m["text"]).startswith(("📬", "🟢"))]
 
 
 def avito_email(*cards: tuple[int, str, str], subject: str = "Новые объявления", message_id: str | None = None) -> bytes:
-    """Avito cards: (itemId, title, location line)."""
+    """EN: Avito cards: (itemId, title, location line).
+    RU: Карточки Avito: (itemId, название, строка местоположения).
+    """
     rows = "".join(
         f'<tr><td class="item-body"><a href="https://www.avito.ru/autosearch/get/t?itemId={item}&fromEmail=x">{title}</a>'
         f"<p>73 350 ₽</p><p>Сегодня 08:26</p><p>{place}</p></td></tr>"
@@ -355,14 +372,18 @@ class HistoryImportTests(unittest.TestCase):
         self.assertTrue(store.history_done)
         self.assertEqual(telegram.sent, [])
         self.assertEqual(store.state_of("skipped"), [1, 2])
-        # 2026-12-24: a processed e-mail goes to "Processed" (deleted weekly after the report)
+        # EN: 2026-12-24: a processed e-mail goes to "Processed" (deleted weekly after the report)
+        # RU: 2026-12-24: обработанное письмо - в «Обработано» (удаление раз в неделю после сводки)
         self.assertEqual(mailbox.folders, {"Обработано": [10]})
         self.assertEqual(mailbox.deleted, {})
-        # titles from the history count as already sent
+        # EN: titles from the history count as already sent
+        # RU: названия из истории считаются присланными
         self.assertEqual(sorted(store.titles), ["бухгалтер 1", "бухгалтер 2"])
-        # a "new sign-in" e-mail is not a mailing (ignored), one failed DKIM: both stay in the inbox
+        # EN: a "new sign-in" e-mail is not a mailing (ignored), one failed DKIM: both stay in the inbox
+        # RU: «Новый вход» - не рассылка (ignored), DKIM не прошёл - оба остаются во входящих
         self.assertEqual(list(mailbox.messages), [11, 12])
-        # The ops chat gets one import summary, no messages for individual e-mails.
+        # EN: The ops chat gets one import summary, no messages for individual e-mails.
+        # RU: В служебный чат - одна сводка импорта, без сообщений по отдельным письмам.
         self.assertEqual(len(ops.sent), 1)
         self.assertIn("исторический импорт", str(ops.sent[0]["text"]))
 
@@ -372,7 +393,9 @@ class HistoryImportTests(unittest.TestCase):
         runner, telegram, _ = make_runner(mailbox, store)
         original = mailbox.search_from
         mailbox.search_from = lambda senders: (_ for _ in ()).throw(OSError("imap down"))  # type: ignore[assignment]
-        report = runner.run_once()  # 1.2.0: a dropped connection is not a pass error but an "offline" pass
+        # EN: 1.2.0: a dropped connection is not a pass error but an "offline" pass
+        # RU: 1.2.0: обрыв связи - не ошибка прохода, а «без связи»
+        report = runner.run_once()
         self.assertTrue(report.imap_offline)
         self.assertFalse(store.history_done)
 
@@ -401,7 +424,8 @@ class NewMailTests(unittest.TestCase):
         self.assertEqual(message["button_url"], "https://hh.ru/vacancy/5")
         self.assertEqual(ops.sent, [])
 
-        # The same listing in the next e-mail: no repeated alert.
+        # EN: The same listing in the next e-mail: no repeated alert.
+        # RU: То же объявление в следующем письме - без повторного алерта.
         mailbox.messages[21] = hh_email(5)
         runner.run_once()
         self.assertEqual(len(only_vacancies(telegram)), 1)
@@ -409,7 +433,8 @@ class NewMailTests(unittest.TestCase):
         self.assertEqual(mailbox.messages, {})
 
     def test_many_new_vacancies_go_one_by_one_through_queue(self) -> None:
-        # 2026-12-24: no digests - each vacancy is a separate message, limited per pass, the rest goes on the next pass.
+        # EN: 2026-12-24: no digests - each vacancy is a separate message, limited per pass, the rest goes on the next pass.
+        # RU: 2026-12-24: сводок нет - каждая вакансия отдельным сообщением, лимит за проход, остаток - следующим проходом.
         mailbox = FakeMailbox({30: hh_email(*range(100, 112))})
         runner, telegram, _ = make_runner(mailbox, self.store, ALERT_PER_PASS="5")
 
@@ -437,7 +462,8 @@ class NewMailTests(unittest.TestCase):
         self.assertIn("вакансий не найдено", str(ops.sent[0]["text"]))
 
     def test_non_alert_mail_is_ignored_and_notices_are_sent(self) -> None:
-        # Real-world subjects: ads, correspondence, service e-mails - not vacancy mailings.
+        # EN: Real-world subjects: ads, correspondence, service e-mails - not vacancy mailings.
+        # RU: Реальные темы из ящика: реклама, переписка, служебные - не рассылки вакансий.
         subjects = ["📫 Привязка почты к профилю", "Это популярно 📈", "Вам пришло новое сообщение",
                     "Работодатель не готов пригласить вас на интервью", "🛎 Закажите услугу"]
         mailbox = FakeMailbox({41 + i: with_subject(hh_email(500 + i), subject) for i, subject in enumerate(subjects)})
@@ -446,12 +472,16 @@ class NewMailTests(unittest.TestCase):
         runner.run_once()
         runner.run_once()
 
-        # 2026-12-24: "new message" (chat) and "not ready to invite" (rejection) are now hh notifications:
-        # copy in the DB, e-mail moved away, one alert each. The other three are still left alone.
+        # EN: 2026-12-24: "new message" (chat) and "not ready to invite" (rejection) are now hh notifications:
+        #   copy in the DB, e-mail moved away, one alert each. The other three are still left alone.
+        # RU: 2026-12-24: «новое сообщение» (чат) и «не готов пригласить» (отказ) теперь уведомления hh:
+        #   копия в БД, письмо перенесено, по алерту на каждое. Остальные три по-прежнему не трогаем.
         self.assertEqual(sorted(mailbox.messages), [41, 42, 45])
         self.assertEqual(mailbox.folders, {"Обработано": [43, 44]})
-        self.assertEqual(mailbox.moves, [("Обработано", [43, 44])])  # in a single command
-        self.assertEqual(mailbox.fetched, [41, 42, 43, 44, 45])  # the second pass does not re-read
+        self.assertEqual(mailbox.moves, [("Обработано", [43, 44])])  # in a single command · одной командой
+        # EN: the second pass does not re-read
+        # RU: второй проход не перечитывает
+        self.assertEqual(mailbox.fetched, [41, 42, 43, 44, 45])
         self.assertEqual(self.store.vacancies, {})
         self.assertEqual([str(m["text"]).split("\n")[0] for m in telegram.sent],
                          ["💬 <b>Сообщение от работодателя</b>", "✖️ <b>Отказ по отклику</b>"])
@@ -483,7 +513,7 @@ class NewMailTests(unittest.TestCase):
         runner.run_once()
 
         self.assertEqual(list(mailbox.messages), [50])
-        self.assertEqual(mailbox.fetched, [50])  # the second pass does not re-read it
+        self.assertEqual(mailbox.fetched, [50])  # the second pass does not re-read it · второй проход его не перечитывает
         self.assertEqual(telegram.sent, [])
         self.assertEqual(len(ops.sent), 1)
         self.assertIn("DKIM", str(ops.sent[0]["text"]))
@@ -496,7 +526,7 @@ class NewMailTests(unittest.TestCase):
         self.assertTrue(report.imap_offline)
         self.assertEqual(list(mailbox.messages), [60])
 
-        del mailbox.move  # back to the class method
+        del mailbox.move  # back to the class method · обратно к методу класса
         runner.run_once()
 
         self.assertEqual(mailbox.fetched, [60])
@@ -504,7 +534,8 @@ class NewMailTests(unittest.TestCase):
         self.assertEqual(len(only_vacancies(telegram)), 1)
 
     def test_other_city_is_sent_when_no_priority_city(self) -> None:
-        # 1.2.0: FILTER_CITY no longer drops anything - without an option from the priority city the nearest city is sent.
+        # EN: 1.2.0: FILTER_CITY no longer drops anything - without an option from the priority city the nearest city is sent.
+        # RU: 1.2.0: FILTER_CITY больше не отсекает - без варианта из приоритетного города уходит ближайший город.
         vacancy = Vacancy("hh.ru", "9", "Кассир", None, None, "Ульяновск", None, "https://hh.ru/vacancy/9", "vacancy", None)
         self.store.vacancies[vacancy.dedupe_key] = {"id": 1, "vacancy": vacancy, "state": "pending", "note": None}
         runner, telegram, _ = make_runner(FakeMailbox({}), self.store)
@@ -519,13 +550,17 @@ class NewMailTests(unittest.TestCase):
         telegram = FakeTelegram(fail=TelegramError("timeout"), fail_times=1)
         runner, _, _ = make_runner(mailbox, self.store, telegram=telegram)
 
-        telegram.fail_times = 2  # the «📬» new-mail message (not critical) and the vacancy itself
-        report = runner.run_once()  # 2026-12-24: the pass does not fail, the vacancy stays queued
+        # EN: the «📬» new-mail message (not critical) and the vacancy itself
+        # RU: «📬» о новых письмах (не критично) и сама вакансия
+        telegram.fail_times = 2
+        # EN: 2026-12-24: the pass does not fail, the vacancy stays queued
+        # RU: 2026-12-24: проход не падает, вакансия остаётся в очереди
+        report = runner.run_once()
         self.assertEqual(report.alerts_queued, 1)
         self.assertTrue(any("очереди 1" in line for line in report.problems))
         self.assertEqual(self.store.state_of("pending"), [1])
         ok, _ = runner.health()
-        self.assertTrue(ok)  # within HEALTH_MAX_AGE after startup
+        self.assertTrue(ok)  # within HEALTH_MAX_AGE after startup · в пределах HEALTH_MAX_AGE после старта
 
         runner.run_once()
         self.assertEqual(self.store.state_of("sent"), [1])
@@ -606,7 +641,8 @@ class NetworkRetryTests(unittest.TestCase):
 
 class HelpersTests(unittest.TestCase):
     def test_mailbox_names_are_modified_utf7(self) -> None:
-        # Checked against RFC 3501: Cyrillic -> &...- , "&" -> "&-".
+        # EN: Checked against RFC 3501: Cyrillic -> &...- , "&" -> "&-".
+        # RU: Проверено по RFC 3501: кириллица -> &...- , «&» -> «&-».
         self.assertEqual(encode_mailbox_name("INBOX"), "INBOX")
         self.assertEqual(encode_mailbox_name("A&B"), "A&-B")
         self.assertEqual(encode_mailbox_name("Обработано"), "&BB4EMQRABDAEMQQ+BEIEMAQ9BD4-")
@@ -631,7 +667,9 @@ class HelpersTests(unittest.TestCase):
 
 
 class MetricsTests(unittest.TestCase):
-    """2026-12-10: /metrics for Prometheus (jobs-feed Grafana dashboard)."""
+    """EN: 2026-12-10: /metrics for Prometheus (jobs-feed Grafana dashboard).
+    RU: 2026-12-10: /metrics для Prometheus (дашборд Grafana jobs-feed).
+    """
 
     def test_metrics_after_pass(self) -> None:
         from jobs_feed import __version__
@@ -669,7 +707,8 @@ class MetricsTests(unittest.TestCase):
             server.server_close()
 
     def test_stop_words_file_only_on_secret_path(self) -> None:
-        # 2026-12-24: the file for the stop-words button - only at the path from STOP_WORDS_URL, no caching.
+        # EN: 2026-12-24: the file for the stop-words button - only at the path from STOP_WORDS_URL, no caching.
+        # RU: 2026-12-24: файл для кнопки стоп-слов - только по пути из STOP_WORDS_URL, без кэша.
         import urllib.error
         import urllib.request
         from jobs_feed.runner import start_status_server
@@ -683,7 +722,7 @@ class MetricsTests(unittest.TestCase):
             with urllib.request.urlopen(base + settings.stop_words_path, timeout=5) as response:
                 body = response.read().decode()
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
-            self.assertIn("  Грузчик\n", body)  # no file - built-in list
+            self.assertIn("  Грузчик\n", body)  # no file - built-in list · файла нет - встроенный список
             with self.assertRaises(urllib.error.HTTPError):
                 urllib.request.urlopen(base + "/stop-words.txt", timeout=5)
         finally:
@@ -702,14 +741,17 @@ class MetricsTests(unittest.TestCase):
 
 
 class TitleDedupeTests(unittest.TestCase):
-    """2026-12-24 (1.2.0): one vacancy per title; the priority city first, otherwise the nearest city."""
+    """EN: 2026-12-24 (1.2.0): one vacancy per title; the priority city first, otherwise the nearest city.
+    RU: 2026-12-24 (1.2.0): одна вакансия на название; приоритетный город, иначе ближайший.
+    """
 
     def setUp(self) -> None:
         self.store = FakeStore()
         self.store.history_done = True
 
     def test_same_title_at_different_addresses_is_sent_once(self) -> None:
-        # Real-world case (12-24): the same store manager vacancy x4 at different metro stations of one city.
+        # EN: Real-world case (12-24): the same store manager vacancy x4 at different metro stations of one city.
+        # RU: Случай из жизни (12-24): одна и та же вакансия администратора магазина x4 у разных станций метро одного города.
         cards = [(101, "Администратор магазина Пятёрочка", "м. Северная"),
                  (102, "Администратор магазина «Пятерочка»", "м. Южная"),
                  (103, "Администратор магазина Пятёрочка", "м. Речная"),
@@ -722,12 +764,13 @@ class TitleDedupeTests(unittest.TestCase):
         sent = only_vacancies(telegram)
         self.assertEqual(len(sent), 2)
         self.assertIn("Пятёрочка", str(sent[0]["text"]))
-        self.assertIn("Северная", str(sent[0]["text"]))  # the first one to arrive
+        self.assertIn("Северная", str(sent[0]["text"]))  # the first one to arrive · первая пришедшая
         self.assertEqual(report.alerts_duplicate, 2)
         notes = [row["note"] for row in self.store.vacancies.values() if row["state"] == "skipped"]
         self.assertTrue(all(str(note).startswith(NOTE_DUPLICATE) for note in notes))
 
-        # One pass later, the same title with a new itemId is not repeated.
+        # EN: One pass later, the same title with a new itemId is not repeated.
+        # RU: Через проход то же название с новым itemId - не повторяем.
         mailbox.messages[2] = avito_email((105, "администратор магазина пятёрочка", "м. Парковая"))
         runner.run_once()
         self.assertEqual(len(only_vacancies(telegram)), 2)
@@ -776,32 +819,39 @@ class TitleDedupeTests(unittest.TestCase):
         runner.run_once()
 
         sent = only_vacancies(telegram)
-        self.assertEqual(len(sent), 2)  # Ulyanovsk, then Kazan; after that neither Kazan nor Yoshkar-Ola
+        # EN: Ulyanovsk, then Kazan; after that neither Kazan nor Yoshkar-Ola
+        # RU: Ульяновск, потом Казань; дальше ни Казань, ни Йошкар-Ола
+        self.assertEqual(len(sent), 2)
         self.assertIn("Ульяновск", str(sent[0]["text"]))
         self.assertIn("Казань", str(sent[1]["text"]))
 
     def test_old_processed_folder_imported_once_in_history(self) -> None:
-        # 2026-12-24: "Processed" is read only during the history import (before the inbox); e-mails stay
-        # there until the weekly cleanup; e-mails we moved there are not read again.
+        # EN: 2026-12-24: "Processed" is read only during the history import (before the inbox); e-mails stay
+        #   there until the weekly cleanup; e-mails we moved there are not read again.
+        # RU: 2026-12-24: «Обработано» читается только при историческом импорте (до входящих), письма остаются
+        #   там до недельной чистки; перенесённые нами письма повторно не читаются.
         store = FakeStore()
         mailbox = FakeMailbox({})
         mailbox.boxes["Обработано"] = {7: avito_email((500, "повар", "м. Центральная")), 8: hh_email(9)}
         runner, telegram, _ = make_runner(mailbox, store)
-        runner.run_once()  # history import
+        runner.run_once()  # history import · исторический импорт
         mailbox.messages[1] = avito_email((501, "Повар", "м. Заводская"))
         runner.run_once()
         runner.run_once()
 
         self.assertEqual(sorted(mailbox.boxes["Обработано"]), [1, 7, 8])
         self.assertEqual(mailbox.fetched, [7, 8, 1])
-        # the cook vacancy was in the old folder - a new e-mail with the same title is not alerted
+        # EN: the cook vacancy was in the old folder - a new e-mail with the same title is not alerted
+        # RU: вакансия повара была в старой папке - новое письмо с тем же названием не алертится
         self.assertEqual(only_vacancies(telegram), [])
         self.assertEqual(store.vacancies["avito.ru:501"]["note"], NOTE_REPEAT)
         self.assertEqual([m["text"] for m in telegram.sent], ["📬 <b>Новые письма: 1</b> · Авито 1"])
 
 
 class ConnectionTests(unittest.TestCase):
-    """2026-12-24 (1.2.0): three IMAP addresses, sequential checks, retries, recovery micro-alert."""
+    """EN: 2026-12-24 (1.2.0): three IMAP addresses, sequential checks, retries, recovery micro-alert.
+    RU: 2026-12-24 (1.2.0): три адреса IMAP, проверка по очереди, повторы, микроалерт о восстановлении.
+    """
 
     HOSTS = "imap.yandex.ru,imap.ya.ru,imap.yandex.com"
 
@@ -827,7 +877,9 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual((settings.raw_retention_days, settings.priority_city, settings.default_city), (7, "Казань", "Казань"))
         env = {k: v for k, v in env.items() if k not in ("DEFAULT_CITY", "PRIORITY_CITY")}
         settings = load_settings({**env, "IMAP_HOST": "imap.yandex.ru"})
-        self.assertEqual((settings.priority_city, settings.default_city, settings.extra_cities), (None, None, ()))  # no default city
+        # EN: no default city
+        # RU: города по умолчанию нет
+        self.assertEqual((settings.priority_city, settings.default_city, settings.extra_cities), (None, None, ()))
 
     def test_hosts_are_probed_one_by_one_with_gap(self) -> None:
         sleeps: list[float] = []
@@ -876,13 +928,13 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(report.imap_host, "imap.yandex.ru")
         self.assertEqual(telegram.sent, [])
 
-        self.down = {"imap.yandex.com"}  # ya.ru is back, .com went down
+        self.down = {"imap.yandex.com"}  # ya.ru is back, .com went down · ya.ru вернулся, .com пропал
         runner.run_once()
         [message] = telegram.sent
         self.assertIn("🟢 <code>imap.ya.ru</code>", str(message["text"]))
         self.assertIn("🔴 <code>imap.yandex.com</code>", str(message["text"]))
 
-        runner.run_once()  # no changes - no messages
+        runner.run_once()  # no changes - no messages · без изменений - без сообщений
         self.assertEqual(len(telegram.sent), 1)
 
     def test_connection_alert_can_go_to_ops_or_off(self) -> None:
@@ -926,15 +978,19 @@ class GeoTests(unittest.TestCase):
 
         self.assertEqual(detect_city("Ульяновск, ул. Мира, 5"), "Ульяновск")
         self.assertEqual(detect_city("г. Чебоксары"), "Чебоксары")
-        self.assertIsNone(detect_city("Московская область"))  # a region, not the city of Moscow
+        # EN: a region, not the city of Moscow
+        # RU: область, а не город Москва
+        self.assertIsNone(detect_city("Московская область"))
         self.assertIsNone(detect_city("м. Северная"))
-        self.assertIsNone(detect_city("ул. Кирова"))  # not the city of Kirov
+        self.assertIsNone(detect_city("ул. Кирова"))  # not the city of Kirov · не город Киров
         self.assertEqual(detect_city("Ростов-на-Дону, пр. Ворошиловский"), "Ростов-на-Дону")
         self.assertEqual(canonical_city("ОРЕЛ"), "Орёл")
         self.assertLess(distance_km("Чебоксары", "Казань"), distance_km("Ульяновск", "Казань"))
         self.assertEqual(city_rank("Казань", "Казань"), (0, 0.0))
         self.assertEqual(city_rank("Атлантида", "Казань")[0], 2)
-        self.assertEqual(city_rank("Москва", None), (0, 0.0))  # no priority city - all equal
+        # EN: no priority city - all equal
+        # RU: нет приоритетного города - все равны
+        self.assertEqual(city_rank("Москва", None), (0, 0.0))
 
     def test_extra_cities(self) -> None:
         from jobs_feed.geo import city_from_avito_url, city_rank, detect_city, set_extra_cities
@@ -947,7 +1003,9 @@ class GeoTests(unittest.TestCase):
         self.assertEqual(detect_city("г. Зеленодольск, ул. Ленина"), "Зеленодольск")
         self.assertEqual(city_from_avito_url("https://www.avito.ru/zelenodolsk/vakansii/x_1"), "Зеленодольск")
         self.assertLess(city_rank("Зеленодольск", "Казань"), city_rank("Чебоксары", "Казань"))
-        make_runner(FakeMailbox({}), FakeStore())  # settings without EXTRA_CITIES - back to the built-in table
+        # EN: settings without EXTRA_CITIES - back to the built-in table
+        # RU: настройки без EXTRA_CITIES - снова только встроенная таблица
+        make_runner(FakeMailbox({}), FakeStore())
         self.assertIsNone(detect_city("Зеленодольск"))
         for bad in ("Зеленодольск", "Зеленодольск=55.8", "=55.8,48.5", "Зеленодольск=north,48.5", "Зеленодольск=95,48.5"):
             with self.subTest(value=bad), self.assertRaises(ConfigError):
@@ -959,7 +1017,7 @@ class GeoTests(unittest.TestCase):
         raw = avito_email((1, "Кассир", "Ульяновск"), (2, "Кассир", "м. Северная"))
         cities = [v.city for v in parse_email(raw, default_city="Казань")]
         self.assertEqual(cities, ["Ульяновск", "Казань"])
-        self.assertEqual([v.city for v in parse_email(raw)], ["Ульяновск", None])  # no DEFAULT_CITY
+        self.assertEqual([v.city for v in parse_email(raw)], ["Ульяновск", None])  # no DEFAULT_CITY · без DEFAULT_CITY
         html = '<td class="item-body"><a href="https://www.avito.ru/penza/vakansii/kassir_8465482792">Кассир</a></td>'
         [vacancy] = parse_email(make_email("mailings@avito.ru", html), default_city="Казань")
         self.assertEqual(vacancy.city, "Пенза")
@@ -972,7 +1030,9 @@ class GeoTests(unittest.TestCase):
         [vacancy] = parse_email(hh_email(2))
         self.assertIsNone(vacancy.city)
         [vacancy] = parse_email(hh_email(3, city_text=" · Чебоксары"), default_city="Казань")
-        self.assertEqual(vacancy.city, "Казань")  # DEFAULT_CITY comes before the card text
+        # EN: DEFAULT_CITY comes before the card text
+        # RU: DEFAULT_CITY важнее текста карточки
+        self.assertEqual(vacancy.city, "Казань")
 
     def test_title_key(self) -> None:
         from jobs_feed.models import title_key
@@ -989,8 +1049,11 @@ class GeoTests(unittest.TestCase):
 
 
 class StopWordTests(unittest.TestCase):
-    """2026-12-24: stop words (Avito and hh.ru) in the title or card text; such vacancies are not posted.
-    Applied by the filter process (filter_service) using STOP_WORDS_FILE."""
+    """EN: 2026-12-24: stop words (Avito and hh.ru) in the title or card text; such vacancies are not posted.
+       Applied by the filter process (filter_service) using STOP_WORDS_FILE.
+    RU: 2026-12-24: стоп-слова (Авито и hh.ru) - в названии или тексте карточки; такие вакансии в чат не идут.
+       Применяет процесс-фильтр (filter_service) по файлу STOP_WORDS_FILE.
+    """
 
     REPO_FILE = Path(__file__).resolve().parent.parent / "stop-words.txt"
 
@@ -1002,14 +1065,18 @@ class StopWordTests(unittest.TestCase):
         self.addCleanup(os.unlink, self.path)
 
     def test_file_settings_and_defaults(self) -> None:
-        self.assertEqual(load_stop_words(str(self.REPO_FILE)), DEFAULT_STOP_WORDS)  # the file shipped in the image = the default list
+        # EN: the file shipped in the image = the default list
+        # RU: файл из образа = список по умолчанию
+        self.assertEqual(load_stop_words(str(self.REPO_FILE)), DEFAULT_STOP_WORDS)
         self.assertEqual(len(StopWords(DEFAULT_STOP_WORDS)), len(PROFESSION_STOP_WORDS) + len(COMPANY_STOP_WORDS))
         fold = lambda word: word.casefold().replace("ё", "е")
-        for words in (PROFESSION_STOP_WORDS, COMPANY_STOP_WORDS):  # both lists are sorted alphabetically (12-24)
+        # EN: both lists are sorted alphabetically (12-24)
+        # RU: оба списка по алфавиту (12-24)
+        for words in (PROFESSION_STOP_WORDS, COMPANY_STOP_WORDS):
             self.assertEqual(list(words), sorted(words, key=fold))
         env = {key: value for key, value in ENV.items() if key != "STOP_WORDS_FILE"}
         self.assertEqual(load_settings(env).stop_words_file, "/app/stop-words.txt")
-        self.assertIsNone(load_settings(ENV).stop_words_file)  # empty = filter disabled
+        self.assertIsNone(load_settings(ENV).stop_words_file)  # empty = filter disabled · пусто = фильтр выключен
         self.assertEqual(load_stop_words(None), ())
         self.assertEqual(load_stop_words(self.path + ".missing"), DEFAULT_STOP_WORDS)
         with open(self.path, "w", encoding="utf-8") as handle:
@@ -1027,7 +1094,9 @@ class StopWordTests(unittest.TestCase):
         mailbox = FakeMailbox({1: avito_email((301, "Повар", "м. Заречная"), (302, "Кассир", "м. Заречная"))})
         settings = load_settings({**ENV, "STOP_WORDS_FILE": self.path})
         runner = Runner(settings, store, lambda host: mailbox, FakeTelegram(), sleep=lambda _: None)
-        runner.run_once()  # without the filter, vacancies wait in new and are not sent
+        # EN: without the filter, vacancies wait in new and are not sent
+        # RU: без фильтра вакансии ждут в new и не уходят
+        runner.run_once()
         self.assertEqual(store.state_of("new"), [1, 2])
 
         with open(self.path, "w", encoding="utf-8") as handle:
@@ -1052,7 +1121,7 @@ class StopWordTests(unittest.TestCase):
             "Посудомойщик": "Мойщик",
             "Оператор ЧПУ": "Оператор",
             "Приёмосдатчик груза": "Приемосдатчик",
-            "Укладчик-упаковщик": "Укладчик-упаковщик",  # longest match
+            "Укладчик-упаковщик": "Укладчик-упаковщик",  # longest match · самое длинное совпадение
             "Разнорабочие на стройку": "Разнорабочий",
             "Автослесарь в сервис": "Автослесарь",
             "Администратор, ПАО Сбербанк": "Сбербанк",
@@ -1069,7 +1138,9 @@ class StopWordTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(words.match(text), word)
         for text in ("Специалист по подбору персонала", "Администратор салона красоты", "Библиотекарь",
-                     "Администратор, работа с клиентами",  # company stop word (Lenta) matches only at the start of a word
+                     # EN: company stop word (Lenta) matches only at the start of a word
+                     # RU: стоп-слово-компания («Лента») ищется только с начала слова
+                     "Администратор, работа с клиентами",
                      "Специалист отдела кадров (почта, документы)"):
             with self.subTest(text=text):
                 self.assertIsNone(words.match(text))
@@ -1088,7 +1159,8 @@ class StopWordTests(unittest.TestCase):
         sent = [str(message["text"]) for message in only_vacancies(telegram)]
         self.assertEqual(len(sent), 1)
         self.assertIn("Администратор магазина", sent[0])
-        # hh.ru is filtered too: the accountant vacancy is dropped; the hh e-mail is all stop words, so «📬» counts only Avito.
+        # EN: hh.ru is filtered too: the accountant vacancy is dropped; the hh e-mail is all stop words, so only Avito counts for «📬».
+        # RU: hh.ru тоже фильтруется: вакансия бухгалтера отсеяна; письмо hh целиком из стоп-слов, поэтому для «📬» считается только Авито.
         self.assertEqual(report.alerts_excluded, 3)
         self.assertEqual(store.vacancies["hh.ru:7"]["note"], f"{NOTE_STOP_WORD}: Бухгалтер")
         self.assertEqual(report.new_mail, {"avito.ru": 1})
@@ -1098,7 +1170,8 @@ class StopWordTests(unittest.TestCase):
         self.assertEqual(runner.state["totals"]["alerts_excluded"], 3)  # type: ignore[index]
         self.assertIn("jobfeed_alerts_excluded_total 3", runner.metrics())
 
-        # An e-mail consisting only of stop words: neither vacancies nor the «📬» new-mail message.
+        # EN: An e-mail consisting only of stop words: neither vacancies nor the «📬» new-mail message.
+        # RU: Письмо целиком из стоп-слов: ни вакансий, ни «📬» о новых письмах.
         before = len(telegram.sent)
         mailbox.messages[3] = avito_email((204, "Повар", "м. Парковая"), (205, "Кладовщик", "м. Заречная"))
         runner.run_once()
@@ -1134,8 +1207,11 @@ INVITE_HTML = """
 
 
 class HhNoticeTests(unittest.TestCase):
-    """2026-12-24: hh notifications (resume views, invitations, rejections, chat) as separate alerts.
-    No real sample e-mails: the test e-mails are made up from common traits."""
+    """EN: 2026-12-24: hh notifications (resume views, invitations, rejections, chat) as separate alerts.
+       No real sample e-mails: the test e-mails are made up from common traits.
+    RU: 2026-12-24: уведомления hh (просмотры резюме, приглашения, отказы, чат) - отдельные алерты.
+       Образцов писем нет: письма в тестах придуманы по общим признакам.
+    """
 
     def setUp(self) -> None:
         self.store = FakeStore()
@@ -1173,14 +1249,20 @@ class HhNoticeTests(unittest.TestCase):
         report = runner.run_once()
 
         self.assertEqual(report.notices_sent, 1)
-        [message] = telegram.sent  # no «📬» new-mail message for notifications
+        # EN: no «📬» new-mail message for notifications
+        # RU: «📬» о новых письмах по уведомлениям не шлём
+        [message] = telegram.sent
         text = str(message["text"])
         self.assertTrue(text.startswith("👀 <b>Резюме посмотрели: 3</b> · за день"))
         self.assertIn("🏢 ООО Ромашка\n🏢 X5 Retail\n🏢 Магнит", text)
         self.assertEqual(message["button_text"], "Кто смотрел")
-        self.assertEqual(message["button_url"], "https://hh.ru/applicant/resume_view_history")  # without the token
+        # EN: without the token
+        # RU: без token
+        self.assertEqual(message["button_url"], "https://hh.ru/applicant/resume_view_history")
         self.assertTrue(message["silent"])
-        self.assertEqual(mailbox.folders["Обработано"], [1])  # copy in the DB, e-mail in "Processed"
+        # EN: copy in the DB, e-mail in "Processed"
+        # RU: копия в БД, письмо в «Обработано»
+        self.assertEqual(mailbox.folders["Обработано"], [1])
         self.assertEqual(self.store.notices[1]["state"], "sent")
         self.assertIn("jobfeed_notices_sent_total 1", runner.metrics())
 
@@ -1196,7 +1278,7 @@ class HhNoticeTests(unittest.TestCase):
         self.assertIn("<blockquote>Здравствуйте! Компания Ромашка приглашает вас на собеседование", text)
         self.assertEqual(message["button_text"], "Открыть отклик")
         self.assertEqual(message["button_url"], "https://chatik.hh.ru/chat/555")
-        self.assertFalse(message["silent"])  # an invitation is not silent
+        self.assertFalse(message["silent"])  # an invitation is not silent · приглашение не беззвучное
 
     def test_reject_and_chat(self) -> None:
         reject = hh_notice_email(
@@ -1238,7 +1320,7 @@ class HhNoticeTests(unittest.TestCase):
         runner.run_once()
 
         self.assertEqual(telegram.sent, [])
-        self.assertIn(1, mailbox.messages)  # the forgery stays in the inbox
+        self.assertIn(1, mailbox.messages)  # the forgery stays in the inbox · подделка остаётся во входящих
         self.assertEqual(self.store.notices, {})
 
     def test_telegram_down_keeps_notice_in_queue(self) -> None:
@@ -1248,7 +1330,9 @@ class HhNoticeTests(unittest.TestCase):
 
         runner.run_once()
         self.assertEqual(self.store.notices[1]["state"], "pending")
-        self.assertEqual(mailbox.messages, {})  # e-mail in "Processed", the alert waits in the DB
+        # EN: e-mail in "Processed", the alert waits in the DB
+        # RU: письмо в «Обработано», алерт ждёт в БД
+        self.assertEqual(mailbox.messages, {})
 
         runner.run_once()
         self.assertEqual(len(telegram.sent), 1)
@@ -1259,12 +1343,16 @@ class HhNoticeTests(unittest.TestCase):
         runner, telegram, _ = make_runner(mailbox, self.store, HH_NOTICES="invite,chat")
         runner.run_once()
         self.assertEqual(telegram.sent, [])
-        self.assertIn(1, mailbox.messages)  # this kind is disabled - the e-mail is left alone as before
+        # EN: this kind is disabled - the e-mail is left alone as before
+        # RU: вид выключен - письмо как раньше не трогаем
+        self.assertIn(1, mailbox.messages)
 
         with self.assertRaises(ConfigError):
             load_settings({**ENV, "HH_NOTICES": "views,likes"})
 
-        store = FakeStore()  # history import: notification stored, no alert
+        # EN: history import: notification stored, no alert
+        # RU: исторический импорт: уведомление в базу, без алерта
+        store = FakeStore()
         mailbox = FakeMailbox({1: hh_notice_email("Приглашение на собеседование", INVITE_HTML)})
         runner, telegram, _ = make_runner(mailbox, store)
         runner.run_once()
@@ -1273,7 +1361,9 @@ class HhNoticeTests(unittest.TestCase):
 
 
 class StartupTests(unittest.TestCase):
-    """2026-12-24: on startup, log in to each IMAP address in turn and send the "jobs-feed started" alert."""
+    """EN: 2026-12-24: on startup, log in to each IMAP address in turn and send the "jobs-feed started" alert.
+    RU: 2026-12-24: при запуске - вход в каждый адрес IMAP по очереди и алерт «jobs-feed запущен».
+    """
 
     HOSTS = "imap.yandex.ru,imap.ya.ru,imap.yandex.com"
 
@@ -1292,10 +1382,10 @@ class StartupTests(unittest.TestCase):
 
         statuses = runner.startup_check()
         runner.notify_startup()
-        runner.notify_startup()  # not sent a second time
+        runner.notify_startup()  # not sent a second time · второй раз не шлёт
 
         self.assertEqual(logins, ["imap.yandex.ru", "imap.ya.ru", "imap.yandex.com"])
-        self.assertEqual(sleeps, [10.0, 10.0])  # sequentially, not concurrently
+        self.assertEqual(sleeps, [10.0, 10.0])  # sequentially, not concurrently · по очереди, не одновременно
         self.assertEqual(statuses, [("imap.yandex.ru", True), ("imap.ya.ru", True), ("imap.yandex.com", False)])
         [message] = telegram.sent
         text = str(message["text"])
@@ -1314,7 +1404,9 @@ class StartupTests(unittest.TestCase):
 
 
 class WeeklyTests(unittest.TestCase):
-    """2026-12-24: Sunday 10:00 - hh summary, then the vacancy report; at 12:00 - "Processed" cleanup."""
+    """EN: 2026-12-24: Sunday 10:00 - hh summary, then the vacancy report; at 12:00 - "Processed" cleanup.
+    RU: 2026-12-24: воскресенье 10:00 - сводка hh, потом сводка вакансий; в 12:00 - чистка «Обработано».
+    """
 
     REPO_FILE = Path(__file__).resolve().parent.parent / "stop-words.txt"
 
@@ -1334,13 +1426,16 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(last_slot(datetime(2026, 12, 27, 9, 59, tzinfo=self.tz), weekly), prev)
         self.assertEqual(last_slot(this, weekly), this)
         env = {key: value for key, value in ENV.items() if key != "WEEKLY_REPORT"}
-        self.assertEqual(load_settings(env).weekly_report, weekly)  # default: Sunday 10:00
-        self.assertEqual(load_settings(env).purge_delay, 7200)  # cleanup at 12:00
+        # EN: default: Sunday 10:00
+        # RU: по умолчанию воскресенье 10:00
+        self.assertEqual(load_settings(env).weekly_report, weekly)
+        self.assertEqual(load_settings(env).purge_delay, 7200)  # cleanup at 12:00 · чистка в 12:00
         with self.assertRaises(ConfigError):
             load_settings({**ENV, "WEEKLY_REPORT": "sunday"})
 
     def test_report_time_zone(self) -> None:
-        # REPORT_TZ, otherwise TZ, otherwise /etc/localtime (Podman --tz sets only that file), otherwise UTC.
+        # EN: REPORT_TZ, otherwise TZ, otherwise /etc/localtime (Podman --tz sets only that file), otherwise UTC.
+        # RU: REPORT_TZ, иначе TZ, иначе /etc/localtime (Podman --tz задаёт только этот файл), иначе UTC.
         missing = "/nonexistent/localtime"
         self.assertEqual(str(_report_tz({"REPORT_TZ": "Europe/Moscow", "TZ": "Asia/Tokyo"}, missing)), "Europe/Moscow")
         self.assertEqual(str(_report_tz({"TZ": "Asia/Tokyo"}, missing)), "Asia/Tokyo")
@@ -1358,27 +1453,34 @@ class WeeklyTests(unittest.TestCase):
     def test_reports_then_purge_an_hour_later(self) -> None:
         mailbox = FakeMailbox({
             1: avito_email((701, "Библиотекарь", "м. Заречная"), (702, "Библиотекарь", "м. Центральная"), message_id="<a1@avito.ru>"),
-            # 701 arrived again in another e-mail - counted once in the report; the loader vacancy is dropped by the filter
+            # EN: 701 arrived again in another e-mail - counted once in the report; the loader vacancy is dropped by the filter
+            # RU: 701 пришла ещё раз в другом письме - в сводке одна; вакансия грузчика отсеяна фильтром
             2: avito_email((701, "Библиотекарь", "м. Заречная"), (703, "Грузчик", "м. Заречная"), message_id="<a2@avito.ru>"),
             3: hh_notice_email("Ваше резюме просмотрели 3 работодателя", VIEWS_DAILY_HTML, message_id="<v1@hh.ru>"),
             4: hh_notice_email("Приглашение на вакансию «Администратор»", INVITE_HTML, message_id="<i1@hh.ru>"),
         })
-        # A foreign e-mail in "Processed" (not in the DB) is left alone by the cleanup.
+        # EN: A foreign e-mail in "Processed" (not in the DB) is left alone by the cleanup.
+        # RU: Чужое письмо в «Обработано» (нет в базе) - чистка его не трогает.
         mailbox.boxes["Обработано"] = {50: avito_email((799, "Сторож", "м. Заречная"), message_id="<user@avito.ru>")}
-        now = [self.at(2026, 12, 24, 12, 0)]  # Thursday
+        now = [self.at(2026, 12, 24, 12, 0)]  # Thursday · Четверг
         runner, telegram, _ = make_runner(mailbox, self.store, clock=lambda: now[0],
                                           STOP_WORDS_FILE=str(self.REPO_FILE), WEEKLY_REPORT="sun 10:00",
                                           STOP_WORDS_URL="https://jobs.example.test/0123456789abcdef0123/stop-words.txt")
         self.assertIn("Недельной сводки ещё не было", runner.stop_words_text())
         runner.run_once()
-        self.assertEqual(str(telegram.sent[0]["text"]), "📬 <b>Новые письма: 1</b> · Авито 1")  # e-mail 2 has only a stop-word vacancy
+        # EN: e-mail 2 has only a stop-word vacancy
+        # RU: письмо 2 - только вакансия со стоп-словом
+        self.assertEqual(str(telegram.sent[0]["text"]), "📬 <b>Новые письма: 1</b> · Авито 1")
         self.assertEqual(sorted(mailbox.boxes["Обработано"]), [1, 2, 3, 4, 50])
         before = len(telegram.sent)
 
         now[0] = self.at(2026, 12, 27, 10, 5)
         runner.run_once()
-        notices, vacancies = [str(m["text"]) for m in telegram.sent[before:]]  # no separate stop-word alert
-        # 2026-12-24: under the vacancy report there is a plain link button to the stop-words text file.
+        # EN: no separate stop-word alert
+        # RU: отдельного алерта по стоп-словам нет
+        notices, vacancies = [str(m["text"]) for m in telegram.sent[before:]]
+        # EN: 2026-12-24: under the vacancy report there is a plain link button to the stop-words text file.
+        # RU: 2026-12-24: под сводкой вакансий - обычная кнопка-ссылка на текстовый файл со стоп-словами.
         self.assertEqual(telegram.sent[-1]["button_text"], "🚫 Стоп-слова")
         self.assertEqual(telegram.sent[-1]["button_url"], "https://jobs.example.test/0123456789abcdef0123/stop-words.txt")
         self.assertIsNone(telegram.sent[-2]["button_url"])
@@ -1402,7 +1504,9 @@ class WeeklyTests(unittest.TestCase):
 
         now[0] = self.at(2026, 12, 27, 11, 30)
         runner.run_once()
-        self.assertEqual(len(telegram.sent), before)  # cleanup comes 2 hours after the report (12:00)
+        # EN: cleanup comes 2 hours after the report (12:00)
+        # RU: чистка - через 2 часа после сводки (12:00)
+        self.assertEqual(len(telegram.sent), before)
         self.assertIn(1, mailbox.boxes["Обработано"])
 
         now[0] = self.at(2026, 12, 27, 12, 10)
@@ -1417,7 +1521,7 @@ class WeeklyTests(unittest.TestCase):
 
         now[0] = self.at(2026, 12, 27, 12, 20)
         runner.run_once()
-        self.assertEqual(len(telegram.sent), before + 1)  # no repeated cleanup or report
+        self.assertEqual(len(telegram.sent), before + 1)  # no repeated cleanup or report · повторной чистки и сводки нет
 
     def test_first_start_does_not_report_last_week(self) -> None:
         now = [self.at(2026, 12, 28, 9, 0)]
@@ -1460,8 +1564,11 @@ def avito_cards_html(*cards: tuple[int, str], extra: str = "") -> str:
 
 
 class AvitoAndHhRepliesTests(unittest.TestCase):
-    """2026-12-24: Avito messages, "reply to your resume" e-mails from *.hh.ru, Avito e-mails not about jobs
-    and vacancies in non-standard Avito e-mails; the startup alert is separate from connectivity alerts."""
+    """EN: 2026-12-24: Avito messages, "reply to your resume" e-mails from *.hh.ru, Avito e-mails not about jobs
+       and vacancies in non-standard Avito e-mails; the startup alert is separate from connectivity alerts.
+    RU: 2026-12-24: сообщения Авито, «Ответ на Ваше резюме» с *.hh.ru, письма Авито не о вакансиях
+       и вакансии в нестандартных письмах Авито; алерт о запуске отдельно от алертов связи.
+    """
 
     def setUp(self) -> None:
         self.store = FakeStore()
@@ -1504,7 +1611,9 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
                                                "<blockquote>Завтра в 10:20 удобно подойти на собеседование?</blockquote>\n"
                                                "🔗 Авито")
         self.assertEqual(message["button_text"], "Открыть чат")
-        self.assertEqual(message["button_url"], "https://www.avito.ru/profile/messenger")  # without the token from the e-mail
+        # EN: without the token from the e-mail
+        # RU: без токена из письма
+        self.assertEqual(message["button_url"], "https://www.avito.ru/profile/messenger")
         self.assertFalse(message["silent"])
         self.assertEqual(mailbox.folders["Обработано"], [1])
         self.assertEqual(self.store.vacancies, {})
@@ -1522,7 +1631,7 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
 
         runner.run_once()
 
-        self.assertEqual(list(mailbox.messages), [1])  # not ours - left alone
+        self.assertEqual(list(mailbox.messages), [1])  # not ours - left alone · не наше - не трогаем
 
     def test_avito_listing_kind(self) -> None:
         from jobs_feed.email_parser import avito_listing_kind
@@ -1546,7 +1655,7 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
         runner.run_once()
 
         self.assertEqual(self.store.vacancies, {})
-        self.assertEqual(list(mailbox.messages), [1])  # stays in the inbox
+        self.assertEqual(list(mailbox.messages), [1])  # stays in the inbox · остаётся во входящих
         self.assertEqual(only_vacancies(telegram), [])
 
     def test_avito_single_vacancy_in_other_mailing_is_sent(self) -> None:
@@ -1558,7 +1667,9 @@ class AvitoAndHhRepliesTests(unittest.TestCase):
 
         runner.run_once()
 
-        self.assertEqual(list(self.store.vacancies), ["avito.ru:901"])  # the sofa from an ad is not a vacancy
+        # EN: the sofa from an ad is not a vacancy
+        # RU: диван из рекламы - не вакансия
+        self.assertEqual(list(self.store.vacancies), ["avito.ru:901"])
         self.assertEqual(mailbox.folders["Обработано"], [1])
         self.assertEqual(list(mailbox.messages), [2])
 

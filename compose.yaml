@@ -1,8 +1,15 @@
-#   cp .env.example .env && chmod 600 .env && nano .env
-#   docker compose run --rm jobs-feed dry-run       look at the mailbox, change nothing
-#   docker compose up -d --build                    PostgreSQL + the service
-# Podman: the same file works with `podman compose up -d --build`.
-# Your own PostgreSQL: set DATABASE_URL in .env and start only the service: docker compose up -d --no-deps jobs-feed
+# EN: first run:
+#     cp .env.example .env && chmod 600 .env && nano .env
+#     docker compose run --rm jobs-feed dry-run       look at the mailbox, change nothing
+#     docker compose up -d --build                    PostgreSQL + the service
+#   Podman: the same file works with `podman compose up -d --build`.
+#   Your own PostgreSQL: set DATABASE_URL in .env and start only the service: docker compose up -d --no-deps jobs-feed
+# RU: первый запуск:
+#     cp .env.example .env && chmod 600 .env && nano .env
+#     docker compose run --rm jobs-feed dry-run       посмотреть ящик, ничего не меняя
+#     docker compose up -d --build                    PostgreSQL + сервис
+#   Podman: этот же файл работает с `podman compose up -d --build`.
+#   Свой PostgreSQL: укажите DATABASE_URL в .env и запустите только сервис: docker compose up -d --no-deps jobs-feed
 
 x-logging: &logging
   driver: json-file
@@ -13,7 +20,8 @@ services:
     image: docker.io/library/postgres:18-alpine
     container_name: jobs-feed-postgres
     restart: unless-stopped
-    # only what the database needs, not the whole .env with the mail password and the bot token
+    # EN: only what the database needs, not the whole .env with the mail password and the bot token
+    # RU: только то, что нужно базе, а не весь .env с паролем почты и токеном бота
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-jobsfeed}
       POSTGRES_USER: ${POSTGRES_USER:-jobsfeed}
@@ -39,9 +47,11 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     ports:
-      # /status, /health, /metrics: only on this host
+      # EN: /status, /health, /metrics: only on this host
+      # RU: /status, /health, /metrics: только на этом хосте
       - "127.0.0.1:8080:8080"
-    # your own stop words without rebuilding the image
+    # EN: your own stop words without rebuilding the image
+    # RU: свои стоп-слова без пересборки образа
     # volumes:
     #   - ./stop-words.txt:/app/stop-words.txt:ro
     healthcheck:
@@ -50,7 +60,8 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    # it writes nothing to disk and needs no rights, everything is in PostgreSQL
+    # EN: it writes nothing to disk and needs no rights, everything is in PostgreSQL
+    # RU: на диск ничего не пишет, права не нужны, всё лежит в PostgreSQL
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

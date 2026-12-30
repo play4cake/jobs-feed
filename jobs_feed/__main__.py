@@ -1,12 +1,21 @@
-"""Entry point: python -m jobs_feed <run|once|filter|dry-run|healthcheck>.
+"""EN: Entry point: python -m jobs_feed <run|once|filter|dry-run|healthcheck>.
 
-run          - main loop (IMAP every POLL_INTERVAL s) + status page on STATUS_ADDR;
-               starts a second `filter` process and restarts it if it crashes (2026-12-24)
-filter       - stop-word filter process (new -> pending/skipped); normally started by run
-once         - single pass and exit (code 0/1); the filter is not started, vacancies stay new
-dry-run      - read-only: inbox opened readonly, parsing, table to stdout.
-               No database, no moving of e-mails, no Telegram.
-healthcheck  - for HealthCmd: GET /health on 127.0.0.1:<STATUS_ADDR port>, code 0/1
+   run          - main loop (IMAP every POLL_INTERVAL s) + status page on STATUS_ADDR;
+                  starts a second `filter` process and restarts it if it crashes (2026-12-24)
+   filter       - stop-word filter process (new -> pending/skipped); normally started by run
+   once         - single pass and exit (code 0/1); the filter is not started, vacancies stay new
+   dry-run      - read-only: inbox opened readonly, parsing, table to stdout.
+                  No database, no moving of e-mails, no Telegram.
+   healthcheck  - for HealthCmd: GET /health on 127.0.0.1:<STATUS_ADDR port>, code 0/1
+RU: Точка входа: python -m jobs_feed <run|once|filter|dry-run|healthcheck>.
+
+   run          - основной цикл (IMAP раз в POLL_INTERVAL с) + страница статуса STATUS_ADDR;
+                  запускает второй процесс `filter` и перезапускает его, если тот упал (2026-12-24)
+   filter       - процесс-фильтр стоп-слов (new -> pending/skipped); обычно его запускает run
+   once         - один проход и выход (код 0/1); фильтр не запускается - вакансии остаются new
+   dry-run      - только чтение: входящие в режиме readonly, разбор, таблица в stdout.
+                  Без БД, без переноса писем, без Telegram.
+   healthcheck  - для HealthCmd: GET /health на 127.0.0.1:<порт STATUS_ADDR>, код 0/1
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ from .telegram import TelegramClient, VisorSender
 def _setup_logging() -> None:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
-        format="%(levelname)s %(message)s",  # journald adds the timestamp
+        format="%(levelname)s %(message)s",  # journald adds the timestamp · время ставит journald
         stream=sys.stdout,
     )
 
@@ -57,7 +66,9 @@ def _build_runner(filter_process: FilterProcess | None = None) -> Runner:
         if settings.ops_token and settings.ops_chat_id
         else None
     )
-    if settings.tv_url and settings.tv_token:  # 1.4.0: ops channel via the gateway, the bot is the fallback
+    # EN: 1.4.0: ops channel via the gateway, the bot is the fallback
+    # RU: 1.4.0: служебные сообщения через шлюз, бот - запасной путь
+    if settings.tv_url and settings.tv_token:
         ops = VisorSender(settings.tv_url, settings.tv_token, fallback=ops)
     return Runner(
         settings,
@@ -74,7 +85,9 @@ def _build_runner(filter_process: FilterProcess | None = None) -> Runner:
 
 
 def _filter() -> int:
-    """Filter process: SIGUSR1 processes the queue now, SIGTERM exits."""
+    """EN: Filter process: SIGUSR1 processes the queue now, SIGTERM exits.
+    RU: Процесс-фильтр: SIGUSR1 - разобрать очередь сейчас, SIGTERM - выход.
+    """
     settings = load_settings()
     stop, wake = threading.Event(), threading.Event()
 
@@ -97,7 +110,8 @@ def _dry_run() -> int:
     stop_words = StopWords(load_stop_words(settings.stop_words_file))
     totals: dict[str, int] = {}
     cards = 0
-    # 2026-12-24: try the addresses in order, as the main loop does; print the status of each.
+    # EN: 2026-12-24: try the addresses in order, as the main loop does; print the status of each.
+    # RU: 2026-12-24: адреса по очереди, как в основном цикле; статус каждого - в вывод.
     host = None
     for candidate in settings.imap_hosts:
         error = probe(candidate, settings.imap_port, timeout=settings.imap_timeout)
@@ -123,7 +137,8 @@ def _dry_run() -> int:
                     cards += len(item.vacancies)
                     target = runner.destination(item.status)
                     action = target if target and target != folder else "(остаётся)"
-                    # 2026-12-24: how many cards the stop words would drop (with an example word).
+                    # EN: 2026-12-24: how many cards the stop words would drop (with an example word).
+                    # RU: 2026-12-24: сколько карточек отсеют стоп-слова (с примером слова).
                     stopped = [
                         word
                         for vacancy in item.vacancies
@@ -157,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         if command == "filter":
             return _filter()
         if command == "run":
-            # 2026-12-24: the container's second process is the stop-word filter.
+            # EN: 2026-12-24: the container's second process is the stop-word filter.
+            # RU: 2026-12-24: второй процесс контейнера - фильтр стоп-слов.
             filter_process = FilterProcess([sys.executable, "-m", "jobs_feed", "filter"])
         runner = _build_runner(filter_process)
     except ConfigError as exc:

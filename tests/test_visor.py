@@ -1,4 +1,6 @@
-"""1.4.0 (2026-12-28): ops channel through the alert gateway (VisorSender), with HTTP stubs."""
+"""EN: 1.4.0 (2026-12-28): ops channel through the alert gateway (VisorSender), with HTTP stubs.
+RU: 1.4.0 (2026-12-28): служебный канал через шлюз алертов (VisorSender), с HTTP-заглушками.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +16,9 @@ from .test_runner import ENV
 
 
 class Stub:
-    """HTTP stub: replies with self.code and records (path, Authorization header, JSON body)."""
+    """EN: HTTP stub: replies with self.code and records (path, Authorization header, JSON body).
+    RU: HTTP-заглушка: отвечает self.code, запоминает (путь, заголовок Authorization, тело JSON).
+    """
 
     def __init__(self, reply: bytes = b"{}") -> None:
         self.code, self.got = 200, []

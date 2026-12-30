@@ -1,11 +1,13 @@
 version: 2
 updates:
-  # Versions of the GitHub Actions in .github/workflows (they are pinned by commit SHA)
+  # EN: Versions of the GitHub Actions in .github/workflows (they are pinned by commit SHA)
+  # RU: Версии GitHub Actions в .github/workflows (закреплены по SHA коммита)
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
-  # psycopg in requirements.txt
+  # EN: psycopg in requirements.txt
+  # RU: psycopg из requirements.txt
   - package-ecosystem: pip
     directory: /
     schedule:

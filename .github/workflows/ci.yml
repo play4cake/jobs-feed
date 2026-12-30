@@ -43,7 +43,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # No real mailbox or bot: the service must still start, make the schema and answer on /status.
+      # EN: No real mailbox or bot: the service must still start, make the schema and answer on /status.
+      # RU: Настоящего ящика и бота нет: сервис всё равно должен запуститься, создать схему и отвечать на /status.
       - name: PostgreSQL + the service from compose.yaml
         run: |
           sed -e 's#^IMAP_USER=.*#IMAP_USER=ci@example.org#' .env.example > .env

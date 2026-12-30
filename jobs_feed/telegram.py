@@ -1,4 +1,6 @@
-"""Telegram Bot API: sending messages (standard library only)."""
+"""EN: Telegram Bot API: sending messages (standard library only).
+RU: Telegram Bot API: отправка сообщений (только стандартная библиотека).
+"""
 
 from __future__ import annotations
 
@@ -10,7 +12,9 @@ import urllib.request
 
 
 class TelegramError(RuntimeError):
-    """Message was not sent. permanent=True means a retry will not help (400: bad text/button)."""
+    """EN: Message was not sent. permanent=True means a retry will not help (400: bad text/button).
+    RU: Сообщение не отправлено. permanent=True - повтор не поможет (400: плохой текст/кнопка).
+    """
 
     def __init__(self, message: str, *, permanent: bool = False) -> None:
         super().__init__(message)
@@ -28,7 +32,9 @@ class TelegramClient:
     def send(
         self, text: str, *, button_text: str | None = None, button_url: str | None = None, silent: bool = False
     ) -> int:
-        """Send an HTML message and return its message_id. On 429, wait retry_after and retry once."""
+        """EN: Send an HTML message and return its message_id. On 429, wait retry_after and retry once.
+        RU: Отправляет HTML-сообщение, возвращает message_id. При 429 ждёт retry_after и повторяет один раз.
+        """
         payload: dict[str, object] = {
             "chat_id": self.chat_id,
             "text": text,
@@ -36,7 +42,8 @@ class TelegramClient:
             "link_preview_options": {"is_disabled": True},
         }
         if silent:
-            # 2026-12-24: the "connection restored" micro-alert is sent silently.
+            # EN: 2026-12-24: the "connection restored" micro-alert is sent silently.
+            # RU: 2026-12-24: «микроалерт» о восстановлении связи - без звука.
             payload["disable_notification"] = True
         if button_text and button_url:
             payload["reply_markup"] = {"inline_keyboard": [[{"text": button_text, "url": button_url}]]}
@@ -48,7 +55,8 @@ class TelegramClient:
                     raise TelegramError(f"Telegram 429: подождать {exc.seconds} с") from None
                 time.sleep(exc.seconds)
             except _NetworkError as exc:
-                # DNS/timeout: retry once after 3 s (the message may not have gone out; a duplicate is unlikely and harmless).
+                # EN: DNS/timeout: retry once after 3 s (the message may not have gone out; a duplicate is unlikely and harmless).
+                # RU: DNS/таймаут: один повтор через 3 с (сообщение могло не уйти - дубль маловероятен и не страшен).
                 if attempt == 2:
                     raise TelegramError(str(exc)) from None
                 time.sleep(3)
@@ -73,7 +81,8 @@ class TelegramClient:
             if exc.code == 429:
                 retry = int((body.get("parameters") or {}).get("retry_after") or 5)
                 raise _RetryAfter(retry) from None
-            # Never include the token in the error text, only the status code and description.
+            # EN: Never include the token in the error text, only the status code and description.
+            # RU: Токен в тексте ошибки не выводим, только код и описание.
             raise TelegramError(f"Telegram {exc.code}: {description}", permanent=exc.code == 400) from None
         except (urllib.error.URLError, OSError) as exc:
             raise _NetworkError(f"Telegram недоступен: {type(exc).__name__}: {getattr(exc, 'reason', exc)}") from None
@@ -96,12 +105,18 @@ class _NetworkError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class VisorSender:
-    """1.4.0 (2026-12-28): ops channel through an alert gateway (POST {url}/v1/send).
+    """EN: 1.4.0 (2026-12-28): ops channel through an alert gateway (POST {url}/v1/send).
 
-    The gateway adds a "jobs-feed · host" signature and keeps its own queue. jobs-feed ops messages are not
-    retried, so there is no waiting: if the gateway rejects the key (401/403) or does not answer, the message goes
-    straight to the ops bot (fallback) marked "⚠️ bypassing the gateway"; 400/413 raise
-    TelegramError(permanent). The gateway does not return a message_id, so 0 is returned.
+       The gateway adds a "jobs-feed · host" signature and keeps its own queue. jobs-feed ops messages are not
+       retried, so there is no waiting: if the gateway rejects the key (401/403) or does not answer, the message goes
+       straight to the ops bot (fallback) marked "⚠️ bypassing the gateway"; 400/413 raise
+       TelegramError(permanent). The gateway does not return a message_id, so 0 is returned.
+    RU: 1.4.0 (2026-12-28): служебный канал через шлюз алертов (POST {url}/v1/send).
+
+       Шлюз ставит подпись «jobs-feed · хост» и сам держит очередь. Служебные сообщения jobs-feed не повторяются,
+       поэтому без ожидания: шлюз отверг ключ (401/403) или не ответил - сообщение сразу идёт напрямую
+       служебным ботом (fallback) с пометкой «⚠️ мимо шлюза»; 400/413 дают
+       TelegramError(permanent). message_id шлюз не возвращает, поэтому возвращается 0.
     """
 
     url: str

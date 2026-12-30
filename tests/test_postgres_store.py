@@ -12,8 +12,10 @@ from jobs_feed.postgres_store import (
     PostgresStore,
 )
 
-# Tests without a real PostgreSQL: FakeConnection returns predefined results
-# in the order of execute() calls and records the SQL with its parameters.
+# EN: Tests without a real PostgreSQL: FakeConnection returns predefined results
+#   in the order of execute() calls and records the SQL with its parameters.
+# RU: Тесты без настоящего PostgreSQL: FakeConnection отдаёт заранее заданные ответы
+#   по порядку вызовов execute() и запоминает SQL с параметрами.
 
 
 class FakeResult:
@@ -83,13 +85,13 @@ class PostgresStoreTests(unittest.TestCase):
     def test_new_email_reports_new_and_known_vacancies(self) -> None:
         connection = FakeConnection(
             results=[
-                [(10,)],  # new e-mail
-                [],  # raw e-mail
-                [(20,)],  # vacancy 1 is new
-                [],  # link
-                [],  # vacancy 2 already exists (ON CONFLICT)
-                [(21,)],  # lookup of existing vacancy 2
-                [],  # link
+                [(10,)],  # new e-mail · новое письмо
+                [],  # raw e-mail · исходное письмо
+                [(20,)],  # vacancy 1 is new · вакансия 1 новая
+                [],  # link · связь
+                [],  # vacancy 2 already exists (ON CONFLICT) · вакансия 2 уже есть (ON CONFLICT)
+                [(21,)],  # lookup of existing vacancy 2 · поиск существующей вакансии 2
+                [],  # link · связь
             ]
         )
         store = PostgresStore(lambda: connection)
@@ -102,7 +104,8 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertEqual([(v.id, v.vacancy) for v in result.new_vacancies], [(20, first)])
         self.assertEqual([(v.id, v.vacancy) for v in result.known_vacancies], [(21, second)])
         self.assertEqual(connection.params_of("INSERT INTO raw_emails"), [(10, EMAIL.raw_message)])
-        # New vacancies wait for the filter process (2026-12-24: new; the filter moves them to pending/skipped).
+        # EN: New vacancies wait for the filter process (2026-12-24: new; the filter moves them to pending/skipped).
+        # RU: Новые вакансии ждут процесса-фильтра (2026-12-24: new, фильтр переводит в pending/skipped).
         for params in connection.params_of("INSERT INTO vacancies"):
             self.assertEqual(tuple(params[-5:-2]), ("new", None, "new"))  # type: ignore[index]
 
@@ -119,12 +122,12 @@ class PostgresStoreTests(unittest.TestCase):
     def test_existing_email_and_vacancy_are_linked_without_reinserting_raw(self) -> None:
         connection = FakeConnection(
             results=[
-                [],  # e-mail already exists
-                [(10,)],  # e-mail lookup
-                [],  # status update
-                [],  # removal of old links
-                [],  # vacancy already exists
-                [(20,)],  # vacancy lookup
+                [],  # e-mail already exists · письмо уже есть
+                [(10,)],  # e-mail lookup · поиск письма
+                [],  # status update · обновление статуса
+                [],  # removal of old links · очистка старых связей
+                [],  # vacancy already exists · вакансия уже есть
+                [(20,)],  # vacancy lookup · поиск вакансии
             ]
         )
         store = PostgresStore(lambda: connection)
@@ -165,7 +168,8 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertIn("AND alert_state = %s", query)
         self.assertEqual(params, ("skipped", "city", [20, 21], "pending"))
 
-        # Filter process: new -> pending
+        # EN: Filter process: new -> pending
+        # RU: Процесс-фильтр: new -> pending
         connection = FakeConnection(results=[[(22,)]])
         PostgresStore(lambda: connection).mark_alerts([22], "pending", from_state="new")
         self.assertEqual(connection.calls[0][1], ("pending", None, [22], "new"))
@@ -182,7 +186,8 @@ class PostgresStoreTests(unittest.TestCase):
             store.pending_alerts(limit=0)
 
     def test_raw_email_cleanup_uses_seven_day_retention(self) -> None:
-        # 2026-12-24 (1.2.0): 15 -> 7 days
+        # EN: 2026-12-24 (1.2.0): 15 -> 7 days
+        # RU: 2026-12-24 (1.2.0): 15 -> 7 дней
         connection = FakeConnection(results=[[(1,), (2,)]])
         store = PostgresStore(lambda: connection)
 
@@ -216,10 +221,13 @@ class PostgresStoreTests(unittest.TestCase):
 
         [params] = connection.params_of("INSERT INTO vacancies")
         self.assertEqual(params[-2], "кассир пятерочка")
-        self.assertIsNone(params[-1])  # card_text: a manually created vacancy has no card text
+        # EN: card_text: a manually created vacancy has no card text
+        # RU: card_text: у созданной вручную вакансии нет текста карточки
+        self.assertIsNone(params[-1])
 
     def test_notice_queue(self) -> None:
-        # 2026-12-24: an hh notice gets notice_state pending (history import - skipped), other e-mails get NULL.
+        # EN: 2026-12-24: an hh notice gets notice_state pending (history import - skipped), other e-mails get NULL.
+        # RU: 2026-12-24: уведомление hh - notice_state pending (история - skipped), у остальных писем NULL.
         connection = FakeConnection(results=[[(10,)], []])
         store = PostgresStore(lambda: connection)
         store.save_email(EMAIL, parse_status="notice", notice_data='{"kind": "chat"}')
@@ -241,7 +249,8 @@ class PostgresStoreTests(unittest.TestCase):
         self.assertEqual(connection.params_of("UPDATE email_messages SET notice_state")[0], ("sent", 10))
 
     def test_state_and_week_queries(self) -> None:
-        # 2026-12-24: service_state for the schedule, the filter queue, source by Message-ID.
+        # EN: 2026-12-24: service_state for the schedule, the filter queue, source by Message-ID.
+        # RU: 2026-12-24: service_state для расписания, очередь фильтра, источник по Message-ID.
         connection = FakeConnection(results=[[], [("x",)], [(5, "avito.ru", "Повар", None, "Победа", "Повар 50 000 ₽")],
                                              [(3,)], [("<a@x>", "avito.ru")]])
         store = PostgresStore(lambda: connection)
@@ -291,8 +300,11 @@ class PostgresStoreTests(unittest.TestCase):
 
 
 class SchemaFileTests(unittest.TestCase):
-    """2026-12-24: the real schema.sql (not a mock): a ";" inside a comment split a statement, and a fresh database failed
-    with a syntax error at a word from that comment. Every statement must start with SQL, not with a fragment of text."""
+    """EN: 2026-12-24: the real schema.sql (not a mock): a ";" inside a comment split a statement, and a fresh database failed
+       with a syntax error at a word from that comment. Every statement must start with SQL, not with a fragment of text.
+    RU: 2026-12-24: настоящий schema.sql (не имитация): «;» в комментарии резала команду, и на чистой базе была
+       синтаксическая ошибка на слове из этого комментария. Каждая команда должна начинаться с SQL, а не с обрывка текста.
+    """
 
     def test_every_statement_is_sql(self) -> None:
         statements = schema_statements()
@@ -308,7 +320,9 @@ if __name__ == "__main__":
 
 
 class ReadonlyRoleTests(unittest.TestCase):
-    """2026-12-10: the jobfeed_grafana role gets SELECT only on the allowed tables."""
+    """EN: 2026-12-10: the jobfeed_grafana role gets SELECT only on the allowed tables.
+    RU: 2026-12-10: роль jobfeed_grafana получает SELECT только на разрешённые таблицы.
+    """
 
     def test_grants_when_role_exists(self) -> None:
         connection = FakeConnection(results=[[(1,)]])
