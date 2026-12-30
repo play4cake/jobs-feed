@@ -3,6 +3,7 @@
 ## Unreleased
 
 - README: a banner, pictures (Telegram messages, weekly report, terminals, diagram) and one row of badges; no code changes.
+- README: the English and Russian parts now say the same, explanations moved out of the code blocks; documentation only.
 
 ## 1.5.0 — 2026-12-28: the city is a setting, neutral stop-word example, signed image
 
