@@ -18,7 +18,7 @@ import zoneinfo
 
 from jobs_feed.config import ConfigError, _report_tz, load_settings
 from jobs_feed.filters import (COMPANY_MARK, COMPANY_STOP_WORDS, DEFAULT_STOP_WORDS, PROFESSION_STOP_WORDS, StopWords,
-                               load_stop_words)
+                               WordFilter, load_allow_words, load_stop_words)
 from jobs_feed.formatting import notice_message, vacancy_message
 from jobs_feed.hh_notices import detect_kind, parse_notice, safe_hh_url
 from jobs_feed.imap_client import encode_mailbox_name
@@ -26,7 +26,7 @@ from jobs_feed.models import Vacancy
 from jobs_feed.filter_service import FilterService
 from jobs_feed.postgres_store import EmailRecord, FilterItem, ReportVacancy, SaveResult, StoredVacancy
 from jobs_feed.runner import NOTE_DUPLICATE, NOTE_REPEAT, NOTE_STOP_WORD, Runner
-from jobs_feed.weekly import last_slot
+from jobs_feed.weekly import last_slot, stop_words_page
 from jobs_feed.telegram import TelegramError
 from tests.test_email_parser import auth_results, make_email
 
@@ -499,7 +499,9 @@ class NewMailTests(unittest.TestCase):
     def test_alert_subjects_match_real_mailbox(self) -> None:
         settings = load_settings(ENV)
         for subject in ["Анна, подходящие вакансии", "Подходящие вакансии для резюме: «Специалист»",
-                        "Новые объявления", "🔎🏬 20 новых объявлений"]:
+                        "Новые объявления", "🔎🏬 20 новых объявлений",
+                        "Вакансии по подписке: Поиск вакансий", "Подходящие вакансии к резюме: «Оператор»",
+                        "💼 Подборка вакансий на основе ваших поисков"]:
             self.assertTrue(settings.alert_subjects.search(subject), subject)
         for subject in ["Вакансия Администратор (удаленно): вам написали из «ЦЕНТР»", "Большие компании ищут людей",
                         "Анна, c днем рождения!", "Новый вход в профиль", "Вы не читаете, а мы ищем 🔍"]:
@@ -1105,6 +1107,38 @@ class StopWordTests(unittest.TestCase):
         self.assertEqual(service.run_once(), (1, 1))
         self.assertEqual(store.vacancies["avito.ru:301"]["state"], "pending")
         self.assertEqual(store.vacancies["avito.ru:302"]["note"], f"{NOTE_STOP_WORD}: Кассир")
+
+    def test_allow_words_beat_stop_words_in_title_only(self) -> None:
+        # EN: the allow list (allow-words.txt next to the stop words) is re-read on the fly
+        # RU: белый список (allow-words.txt рядом со стоп-словами) перечитывается на лету
+        with tempfile.TemporaryDirectory() as folder:
+            stop, allow = Path(folder, "stop-words.txt"), Path(folder, "allow-words.txt")
+            stop.write_text("Продавец, Печатник, Курьер\n[компании]\nПример\n", encoding="utf-8")
+            service = FilterService(FakeStore(), str(stop))
+            self.assertEqual(service.words().match("Чат-поддержка Пример (удалённо)"), "Пример")  # no file yet · файла ещё нет
+            allow.write_text("# 🏠 удалёнка\nУдалённо, Чат  # комментарий\n", encoding="utf-8")
+            words = service.words()
+            self.assertEqual(load_allow_words(str(stop)), ("Удалённо", "Чат"))
+            for title in ("Чат-поддержка Пример", "Поддержка продавцов (УДАЛЕННАЯ работа)", "Администратор"):
+                self.assertIsNone(words.match(title), title)
+            self.assertEqual(words.match("Печатник"), "Печатник")  # start of a word only · только с начала слова
+            self.assertEqual(words.match("Курьер", "Курьер удалённо, чат"), "Курьер")  # title only · только название
+            allow.unlink()
+            self.assertEqual(service.words().match("Чат-поддержка Пример"), "Пример")
+        self.assertEqual(load_allow_words(None), ())
+        self.assertIn("Белый список (1) — слово в названии, важнее стоп-слов:\n  Чат\n", stop_words_page(None, (), ("Чат",)))
+
+    def test_hard_stop_words_beat_allow_words(self) -> None:
+        # EN: "!" before a word: the ban is stronger than the allow list
+        # RU: "!" перед словом: запрет сильнее белого списка
+        words = WordFilter(("Продавец", "!Вахта", "=!Пример", "=Образец"), ("Удалённо", "Чат"))
+        self.assertEqual(words.match("Чат-поддержка ПРИМЕР (удалённо)"), "Пример")
+        self.assertEqual(words.match("Чат-поддержка (удалённо)", "компания Пример"), "Пример")
+        self.assertEqual(words.match("Оператор чата, вахта"), "Вахта")
+        self.assertIsNone(words.match("Чат-поддержка Образец, продавец"))
+        page = stop_words_page(None, ("!Вахта", "=!Пример"))
+        self.assertIn("  Вахта (всегда)\n", page)
+        self.assertIn("  Пример (всегда)\n", page)
 
     def test_word_forms(self) -> None:
         words = StopWords(TEST_STOP_WORDS)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -58,6 +59,9 @@ def city_matches(vacancy: Vacancy, city: str) -> bool:
 PROFESSION_STOP_WORDS: tuple[str, ...] = ("Грузчик", "Кладовщик", "Ночной", "Разнорабочий", "Уборщик")
 COMPANY_STOP_WORDS: tuple[str, ...] = ("Example Ltd", "Рога и копыта")
 COMPANY_MARK = "="
+# EN: "!Example" - a ban that the allow list does not lift
+# RU: "!Example" - запрет, который белый список не отменяет
+HARD_MARK = "!"
 COMPANY_SECTION = "[компании]"
 DEFAULT_STOP_WORDS: tuple[str, ...] = PROFESSION_STOP_WORDS + tuple(COMPANY_MARK + word for word in COMPANY_STOP_WORDS)
 
@@ -90,7 +94,7 @@ class StopWords:
         self._patterns: list[tuple[str, re.Pattern[str]]] = []
         for entry in dict.fromkeys(word.strip() for word in words if word.strip()):
             company = entry.startswith(COMPANY_MARK)
-            word = entry.removeprefix(COMPANY_MARK).strip()
+            word = entry.removeprefix(COMPANY_MARK).strip().removeprefix(HARD_MARK).strip()
             tokens = re.findall(r"[^\W_]+", _fold(word))
             if tokens:
                 body = r"[\W_]+".join(_stem(token) + r"\w*" for token in tokens)
@@ -146,3 +150,59 @@ def load_stop_words(path: str | None) -> tuple[str, ...]:
             if item:
                 words.append(COMPANY_MARK + item.removeprefix(COMPANY_MARK) if companies else item)
     return tuple(dict.fromkeys(words))
+
+
+# EN: 1.6.0: the allow list - allow-words.txt next to the stop-word file. It beats stop words and companies.
+#   Searched ONLY in the title (otherwise "Courier" with a chat mentioned in the card text would pass)
+#   and at the start of a word (otherwise «Чат» would match inside «Печатник»). No file - no allow list.
+# RU: 1.6.0: белый список - allow-words.txt рядом с файлом стоп-слов. Важнее стоп-слов и компаний.
+#   Ищется ТОЛЬКО в названии (иначе прошёл бы «Курьер» с упоминанием чата в тексте карточки)
+#   и с начала слова (иначе «Чат» находился бы внутри «Печатник»). Файла нет - белого списка нет.
+ALLOW_WORDS_NAME = "allow-words.txt"
+
+
+def allow_words_path(stop_words_path: str | None) -> str | None:
+    """EN: Path of the allow list: allow-words.txt in the folder of the stop-word file; None if the filter is off.
+    RU: Путь белого списка: allow-words.txt в папке файла стоп-слов; None, если фильтр выключен.
+    """
+    return os.path.join(os.path.dirname(stop_words_path), ALLOW_WORDS_NAME) if stop_words_path else None
+
+
+def load_allow_words(stop_words_path: str | None) -> tuple[str, ...]:
+    """EN: The allow list: one word or phrase per line or comma-separated, "#" starts a comment. No file - empty.
+    RU: Белый список: слово или фраза в строке либо через запятую, "#" начинает комментарий. Файла нет - пусто.
+    """
+    path = allow_words_path(stop_words_path)
+    if not path:
+        return ()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return ()
+    words = (item.strip() for line in lines for item in line.split("#", 1)[0].split(","))
+    return tuple(dict.fromkeys(word for word in words if word))
+
+
+class WordFilter:
+    """EN: Stop words + allow list. match() returns the stop word or None (the vacancy passes).
+       Order: words with "!", the allow list, the other stop words.
+    RU: Стоп-слова + белый список. match() возвращает стоп-слово или None (вакансия проходит).
+       Порядок: слова с "!", белый список, остальные стоп-слова.
+    """
+
+    def __init__(self, stop: Iterable[str], allow: Iterable[str] = ()) -> None:
+        stop = tuple(stop)
+        self.stop = StopWords(stop)
+        self.hard = StopWords(word for word in stop if word.removeprefix(COMPANY_MARK).lstrip().startswith(HARD_MARK))
+        self.allow = StopWords(COMPANY_MARK + word for word in allow)  # like companies: at the start of a word · как компании: с начала слова
+
+    def match(self, title: str, *texts: str | None) -> str | None:
+        if hard := self.hard.match(title, *texts):
+            return hard
+        word = self.stop.match(title, *texts)
+        return None if word and self.allow.match(title) else word
+
+
+def load_word_filter(stop_words_path: str | None) -> WordFilter:
+    return WordFilter(load_stop_words(stop_words_path), load_allow_words(stop_words_path))

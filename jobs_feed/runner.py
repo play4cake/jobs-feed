@@ -90,7 +90,7 @@ from .filter_service import NOTE_STOP_WORD
 from .hh_notices import Notice, parse_notice
 from .geo import city_rank, set_extra_cities
 from .weekly import last_slot, notice_report, purge_message, stop_word_counts, stop_word_items, stop_words_page, vacancy_report
-from .filters import load_stop_words
+from .filters import load_allow_words, load_stop_words
 from .imap_client import CONNECTION_ERRORS, MailboxError, header_text
 from .models import Source, Vacancy
 from .postgres_store import EmailRecord, ParseStatus, ReportVacancy, SaveResult, StoredVacancy
@@ -806,7 +806,8 @@ class Runner:
         RU: Файл по кнопке «🚫 Стоп-слова» (GET <путь из STOP_WORDS_URL>): итоги последней недели + действующий список.
         """
         path = self.settings.stop_words_file
-        return stop_words_page(self.store.get_state(STATE_STOP_WORD_COUNTS), load_stop_words(path) if path else None)
+        return stop_words_page(self.store.get_state(STATE_STOP_WORD_COUNTS), load_stop_words(path) if path else None,
+                               load_allow_words(path))
 
     def notify_purge(self, report: PassReport) -> None:
         """EN: Alert about the "Processed" cleanup (after the weekly report). If it fails, retry on the next pass.

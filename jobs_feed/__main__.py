@@ -30,7 +30,7 @@ import urllib.request
 
 from .config import ConfigError, load_settings
 from .filter_service import FilterProcess, FilterService, serve
-from .filters import StopWords, load_stop_words
+from .filters import load_word_filter
 from .imap_client import CONNECTION_ERRORS, Mailbox, probe
 from .postgres_store import PostgresStore
 from .runner import Runner, start_status_server
@@ -107,7 +107,7 @@ def _filter() -> int:
 def _dry_run() -> int:
     settings = load_settings()
     runner = Runner(settings, store=None, mailbox_factory=None, telegram=None)  # type: ignore[arg-type]
-    stop_words = StopWords(load_stop_words(settings.stop_words_file))
+    stop_words = load_word_filter(settings.stop_words_file)
     totals: dict[str, int] = {}
     cards = 0
     # EN: 2026-12-24: try the addresses in order, as the main loop does; print the status of each.

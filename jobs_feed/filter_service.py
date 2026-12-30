@@ -6,7 +6,8 @@
      text and moves the vacancy to pending (will be posted) or to skipped with a "stop word: …" note.
    - The main process sends only pending ones. If the filter is down, vacancies wait in the DB instead of
      going out unchecked.
-   - The word list is the STOP_WORDS_FILE file; the filter re-reads it on change, without a restart.
+   - The word list is the STOP_WORDS_FILE file, the allow list is allow-words.txt next to it; the filter
+     re-reads them on change, without a restart.
    - The main process wakes the filter with SIGUSR1 right after parsing mail; without a signal the filter
      checks the queue every FILTER_INTERVAL seconds.
    - FilterProcess in the main process starts the filter and restarts it after 10 s if it crashes.
@@ -18,7 +19,8 @@ RU: Процесс-фильтр стоп-слов (2026-12-24: фильтр ра
      карточки и переводит вакансию в pending (уйдёт в чат) или в skipped с пометкой «стоп-слово: …».
    - Основной процесс шлёт только pending. Если фильтр не работает, вакансии ждут в базе, а не уходят
      без проверки.
-   - Список слов - файл STOP_WORDS_FILE; фильтр перечитывает его при изменении, без перезапуска.
+   - Список слов - файл STOP_WORDS_FILE, белый список - allow-words.txt рядом с ним; фильтр
+     перечитывает их при изменении, без перезапуска.
    - Основной процесс будит фильтр сигналом SIGUSR1 сразу после разбора почты; без сигнала фильтр
      смотрит очередь раз в FILTER_INTERVAL с.
    - FilterProcess в основном процессе запускает фильтр и перезапускает через 10 с, если тот упал.
@@ -35,7 +37,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from .filters import StopWords, load_stop_words
+from .filters import WordFilter, allow_words_path, load_word_filter
 from .postgres_store import FilterItem
 
 log = logging.getLogger("jobs_feed.filter")
@@ -61,19 +63,20 @@ class FilterService:
         self.store = store
         self.path = path
         self._mtime = mtime
-        self._loaded_mtime: float | None = None
-        self._words: StopWords | None = None
+        self._loaded_mtime: tuple[float | None, float | None] | None = None
+        self._words: WordFilter | None = None
 
-    def words(self) -> StopWords:
-        """EN: The word list; the file is re-read if it changed (or appeared/disappeared).
-        RU: Список слов; файл перечитывается, если изменился (или появился/пропал).
+    def words(self) -> WordFilter:
+        """EN: The word lists; the files are re-read if they changed (or appeared/disappeared).
+        RU: Списки слов; файлы перечитываются, если изменились (или появились/пропали).
         """
-        current = self._mtime(self.path) if self.path else None
+        allow = allow_words_path(self.path)
+        current = (self._mtime(self.path) if self.path else None, self._mtime(allow) if allow else None)
         if self._words is None or current != self._loaded_mtime:
-            words = load_stop_words(self.path)
-            self._words = StopWords(words)
+            self._words = load_word_filter(self.path)
             self._loaded_mtime = current
-            log.info("стоп-слов: %d (%s)", len(self._words), self.path or "фильтр выключен")
+            log.info("стоп-слов: %d, белый список: %d (%s)", len(self._words.stop), len(self._words.allow),
+                     self.path or "фильтр выключен")
         return self._words
 
     def run_once(self) -> tuple[int, int]:
@@ -84,7 +87,7 @@ class FilterService:
         passed: list[int] = []
         excluded: dict[str, list[int]] = {}
         for item in self.store.filter_queue():
-            word = words.match(item.title, item.card_text or item.company, item.location) if words else None
+            word = words.match(item.title, item.card_text or item.company, item.location)
             if word:
                 excluded.setdefault(word, []).append(item.id)
             else:

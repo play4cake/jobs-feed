@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-30: allow list, more hh.ru and Avito emails
 
+- **Allow list**: an optional `allow-words.txt` in the same folder as the stop words file. A word from it in the vacancy title beats any stop word or company. It matches from the start of a word and is read again on change. Without the file nothing changes. The page behind the stop words button gets a section with the list.
+- **`!` before a stop word** makes the ban final: the allow list does not lift it.
+- **New email subjects**: «Вакансии по подписке: …» ("vacancies by subscription", hh.ru) and «Подборка вакансий на основе ваших поисков» ("a selection of vacancies based on your searches", Avito).
+- **hh.ru cards**: the line «Company, City, м. Station» is split into company, city and metro stations. The button caption no longer gets into the company name.
+- **Avito selection email**: its own card layout is parsed. The button in the message leads to `avito.ru/<number>`, because the link in the email contains the recipient's token.
 - README: a banner, pictures (Telegram messages, weekly report, terminals, diagram) and one row of badges; no code changes.
 - README: the English and Russian parts now say the same, explanations moved out of the code blocks; documentation only.
 
