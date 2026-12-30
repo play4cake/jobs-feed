@@ -24,6 +24,7 @@ class ConfigError(ValueError):
 # EN: 2026-12-09: vacancy digests are recognised by the e-mail SUBJECT (verified on all 66 messages in the mailbox):
 #     hh.ru  - "<Name>, matching vacancies", "Matching vacancies for resume: ..."
 #     Avito  - "New listings", "🔎🏬 20 new listings"
+#     since 1.6.0 also "Vacancies by subscription: ..." (hh.ru) and "A selection of vacancies ..." (Avito)
 #   Other hh.ru/Avito mail (ads, employer conversations, "new login", "e-mail linked",
 #   "the employer is not ready...", "order a service") is NOT touched by the parser: status ignored, it stays in the inbox.
 #   (Subjects are quoted in English here; the real ones are in Russian, see the regex below.)
@@ -31,11 +32,14 @@ class ConfigError(ValueError):
 # RU: 2026-12-09: рассылка вакансий определяется по ТЕМЕ письма (проверено на всех 66 письмах ящика):
 #     hh.ru  - «<Имя>, подходящие вакансии», «Подходящие вакансии для резюме: ...»
 #     Avito  - «Новые объявления», «🔎🏬 20 новых объявлений»
+#     с 1.6.0 ещё «Вакансии по подписке: ...» (hh.ru) и «Подборка вакансий ...» (Авито)
 #   Остальные письма hh.ru/Avito (реклама, переписка с работодателем, «Новый вход», «Привязка почты»,
 #   «Работодатель не готов...», «Закажите услугу») парсер НЕ трогает: статус ignored, остаются во входящих.
 #   (В английском тексте темы даны в переводе; настоящие темы русские, см. регулярное выражение ниже.)
 #   Переопределяется переменной ALERT_SUBJECTS (регулярное выражение, без учёта регистра).
-DEFAULT_ALERT_SUBJECTS = r"подходящ\w*\s+ваканси|нов\w*\s+ваканси|нов\w*\s+объявлени"
+DEFAULT_ALERT_SUBJECTS = (
+    r"подходящ\w*\s+ваканси|нов\w*\s+ваканси|нов\w*\s+объявлени|ваканси\w*\s+по\s+подписке|подборк\w*\s+ваканси"
+)
 
 # EN: 2026-12-24 (1.2.0): three Yandex IMAP addresses (same mailbox). They are tried in turn with an
 #   IMAP_HOST_GAP pause; work goes through the first reachable one. On 12-24 imap.yandex.ru and imap.ya.ru

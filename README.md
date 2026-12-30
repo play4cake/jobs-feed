@@ -78,7 +78,7 @@ cp .env.example .env && chmod 600 .env && nano .env
 
 Fill in the first block (mailbox, bot, chat) and set one password for the database in both `POSTGRES_PASSWORD` and `DATABASE_URL`. Set your city in `PRIORITY_CITY` and `DEFAULT_CITY` (there is no default city). Everything else has a default, see [All settings](#en-all-settings).
 
-`stop-words.txt` is a short example. Put your own list there before the build, or mount your file over `/app/stop-words.txt` (read-only is enough) when you use the ready image.
+`stop-words.txt` is a short example. Put your own list there before the build, or mount your file over `/app/stop-words.txt` (read-only is enough) when you use the ready image. For an allow list, mount `allow-words.txt` next to it, for example over `/app/allow-words.txt`.
 
 Before the first real start, look at the mailbox without changing anything (no database writes, no moves, no Telegram). Each way below shows how. **Always give the `dry-run` command**: without a command the image starts the real loop (`run`).
 
@@ -87,7 +87,7 @@ Before the first real start, look at the mailbox without changing anything (no d
 **Signed image.** Since 1.5.0 every published image has a signed build provenance attestation (SLSA). It proves that the release workflow of this repository built the image from the tagged commit. Check it with GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.5.0 --repo play4cake/jobs-feed
+gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.6.0 --repo play4cake/jobs-feed
 ```
 
 The command compares the image digest with the attestation.
@@ -295,7 +295,7 @@ Every 2 minutes (`POLL_INTERVAL`) it makes one pass:
 1. Copies of emails (`.eml`) older than 7 days (`RAW_RETENTION_DAYS`) are deleted from the database. Vacancies, email metadata and the keys for finding duplicates stay.
 2. **IMAP connection.** Three addresses of one mailbox (`IMAP_HOSTS`: `imap.yandex.ru`, `imap.ya.ru`, `imap.yandex.com`) are checked in turn with a pause of 10 s (`IMAP_HOST_GAP`) and a timeout of 30 s (`IMAP_TIMEOUT`). If none answers, it retries every 60 s up to 5 times (`IMAP_RETRY_DELAY`, `IMAP_RETRY_ATTEMPTS`). When an address is back, a silent «🟢 Почта снова на связи · не было N мин» ("mail is back after N min") goes to the chat set by `CONNECTION_ALERTS`.
 3. **Mail** is read through the first address that answers. If the connection breaks in the middle, the pass goes on through the next one; an email that is already in the database is not processed twice.
-   - **Vacancy emails** («подходящие вакансии», "matching vacancies", from hh.ru; «новые объявления», "new listings", from Avito; `ALERT_SUBJECTS`): the top `Authentication-Results` header of the Yandex server must have `dkim=pass`. The email is parsed, a copy goes to the database, the email is moved to the «Обработано» ("Processed") folder.
+   - **Vacancy emails** («подходящие вакансии», "matching vacancies", from hh.ru; «вакансии по подписке», "vacancies by subscription", also from hh.ru; «новые объявления», "new listings", and «подборка вакансий», "a selection of vacancies", from Avito; `ALERT_SUBJECTS`): the top `Authentication-Results` header of the Yandex server must have `dkim=pass`. The email is parsed, a copy goes to the database, the email is moved to the «Обработано» ("Processed") folder.
    - If no vacancies are found (the template has changed), the email goes to «Не разобрано» ("Not parsed") and a message goes to the service chat. If DKIM fails, the email stays in the inbox and a message goes to the service chat.
    - **Avito emails that are not about vacancies**: real estate also has the subject «N новых объявлений» ("N new listings"). Signs of vacancies are «ваканси» in the subject, the saved search caption «→ Вакансии» and `vakansii` in a link. An email from another category gets the status `ignored`.
    - **hh.ru notices and Avito messages** (`HH_NOTICES`): CV views, an invitation, a refusal, a chat, the Avito email «Вам пришло новое сообщение» ("you have a new message"). DKIM is checked, a copy goes to the database, the status is `notice`.
@@ -306,6 +306,7 @@ Every 2 minutes (`POLL_INTERVAL`) it makes one pass:
 6. **Vacancies** are sent one per message, right after the email is parsed. The queue is the `pending` vacancies in the database: at most `ALERT_PER_PASS` (40) per pass with a pause of `ALERT_SEND_GAP_MS` (3 s).
    - **One message per title** (case, quotes and the letters «ё/е» make no difference). The vacancy from `PRIORITY_CITY` is sent, otherwise the one from the nearest city (coordinates are in `jobs_feed/geo.py`). A title that was already sent does not come again (`TITLE_REPEAT_DAYS`). The exception is a vacancy from your city when the earlier one was from another city.
    - **Stop words** (`STOP_WORDS_FILE`, `/app/stop-words.txt` in the image) have two sections, professions and `[компании]` (companies). A profession is also found inside words and with any ending («Мойщик», "washer", catches «Посудомойщик», "dishwasher"), a company only at the start of a word. A rejected vacancy is saved as `skipped` with the note «стоп-слово: …» ("stop word").
+   - **Allow list** (`allow-words.txt`, optional, in the same folder as `STOP_WORDS_FILE`): one word or phrase per line. A vacancy with such a word in its **title** is sent even if a stop word or a company matched. Only the start of a word counts: «Чат» ("chat") matches «Чат-поддержка» but not «Печатник». A `!` before a stop word (`!Example Ltd`) makes the ban final: the allow list does not lift it. Both files are read again on change.
 7. **Week** (`WEEKLY_REPORT`, by default Sunday 10:00 in `REPORT_TZ`): an hh report (views, invitations, refusals), then a report on the vacancies of the week with the button «🚫 Стоп-слова» ("Stop words", if `STOP_WORDS_URL` is set). 2 hours later (`PROCESSED_PURGE_DELAY_MIN`) our emails are deleted from «Обработано» and from the trash folder.
 
 Duplicates of one ad are found by its ID on the site: `/vacancy/<id>` on hh.ru, the `itemId` parameter on Avito. There is no salary filter.
@@ -378,7 +379,7 @@ cp .env.example .env && chmod 600 .env && nano .env
 
 Заполните первый блок (ящик, бот, чат) и задайте один пароль базы в `POSTGRES_PASSWORD` и в `DATABASE_URL`. Укажите свой город в `PRIORITY_CITY` и `DEFAULT_CITY` (города по умолчанию нет). У остального есть значения по умолчанию, см. [Все настройки](#ru-all-settings).
 
-В `stop-words.txt` лежит короткий пример. Впишите туда свой список перед сборкой или, с готовым образом, смонтируйте свой файл поверх `/app/stop-words.txt` (достаточно только для чтения).
+В `stop-words.txt` лежит короткий пример. Впишите туда свой список перед сборкой или, с готовым образом, смонтируйте свой файл поверх `/app/stop-words.txt` (достаточно только для чтения). Белый список `allow-words.txt` монтируется рядом, например в `/app/allow-words.txt`.
 
 Перед первым настоящим запуском посмотрите ящик без изменений (без записи в базу, переносов и Telegram), в каждом способе ниже показано как. **Команду `dry-run` указывайте обязательно**: без команды образ запускает рабочий цикл (`run`).
 
@@ -387,7 +388,7 @@ cp .env.example .env && chmod 600 .env && nano .env
 **Подпись образа.** С версии 1.5.0 у каждого опубликованного образа есть подписанная аттестация сборки (SLSA). Она подтверждает, что образ собран процессом релиза этого репозитория из коммита с тегом. Проверка через GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.5.0 --repo play4cake/jobs-feed
+gh attestation verify oci://ghcr.io/play4cake/jobs-feed:1.6.0 --repo play4cake/jobs-feed
 ```
 
 Команда сверяет дайджест образа с аттестацией.
@@ -595,7 +596,7 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 1. Из базы удаляются копии писем (`.eml`) старше 7 дней (`RAW_RETENTION_DAYS`). Вакансии, метаданные писем и ключи для поиска дублей остаются.
 2. **Связь с IMAP.** Три адреса одного ящика (`IMAP_HOSTS`: `imap.yandex.ru`, `imap.ya.ru`, `imap.yandex.com`) проверяются по очереди с паузой 10 с (`IMAP_HOST_GAP`) и таймаутом 30 с (`IMAP_TIMEOUT`). Если не отвечает ни один, проверка повторяется каждые 60 с, до 5 раз (`IMAP_RETRY_DELAY`, `IMAP_RETRY_ATTEMPTS`). Когда адрес снова отвечает, приходит беззвучное «🟢 Почта снова на связи · не было N мин». Куда его слать, задаёт `CONNECTION_ALERTS`.
 3. **Почта** читается через первый доступный адрес. Если соединение сорвалось посреди работы, проход продолжается через следующий; письмо, которое уже есть в базе, второй раз не обрабатывается.
-   - **Рассылка вакансий** («подходящие вакансии» у hh.ru, «новые объявления» у Авито, `ALERT_SUBJECTS`): верхний заголовок `Authentication-Results` сервера Яндекса должен содержать `dkim=pass`. Письмо разбирается, копия идёт в базу, письмо переносится в «Обработано».
+   - **Рассылка вакансий** («подходящие вакансии» у hh.ru, «вакансии по подписке» тоже у hh.ru, «новые объявления» и «подборка вакансий» у Авито, `ALERT_SUBJECTS`): верхний заголовок `Authentication-Results` сервера Яндекса должен содержать `dkim=pass`. Письмо разбирается, копия идёт в базу, письмо переносится в «Обработано».
    - Если вакансий не нашлось (сменился шаблон), письмо уходит в «Не разобрано», а сообщение в служебный чат. Если DKIM не пройден, письмо остаётся во «Входящих», а сообщение уходит в служебный чат.
    - **Письма Авито не про вакансии**: тема «N новых объявлений» бывает и у недвижимости. Признаки вакансий: «ваканси» в теме, подпись автопоиска «→ Вакансии» и `vakansii` в ссылке. Письмо из другого раздела получает статус `ignored`.
    - **Уведомления hh.ru и сообщения Авито** (`HH_NOTICES`): просмотры резюме, приглашение, отказ, чат, письмо Авито «Вам пришло новое сообщение». DKIM проверяется, копия идёт в базу, статус `notice`.
@@ -606,6 +607,7 @@ CREATE DATABASE jobsfeed OWNER jobsfeed;
 6. **Вакансии** приходят по одной в сообщении, сразу после разбора письма. Очередь состоит из вакансий `pending` в базе: за проход не больше `ALERT_PER_PASS` (40) с паузой `ALERT_SEND_GAP_MS` (3 с).
    - **Одно сообщение на название** (без регистра, кавычек и разницы «ё/е»). Отправляется вакансия из `PRIORITY_CITY`, иначе из ближайшего города (координаты в `jobs_feed/geo.py`). Название, по которому уже был алерт, больше не присылается (`TITLE_REPEAT_DAYS`). Исключение: пришла вакансия из вашего города, а раньше уходила из другого.
    - **Стоп-слова** (`STOP_WORDS_FILE`, в образе `/app/stop-words.txt`) делятся на два раздела, профессии и `[компании]`. Профессия ищется и внутри слов, с любым окончанием («Мойщик» ловит «Посудомойщик»), компания только с начала слова. Отсеянная вакансия сохраняется как `skipped` с пометкой «стоп-слово: …».
+   - **Белый список** (`allow-words.txt`, необязательный, в одной папке с `STOP_WORDS_FILE`): слово или фраза в строке. Вакансия с таким словом в **названии** уходит в чат, даже если сработало стоп-слово или компания. Считается только начало слова: «Чат» ловит «Чат-поддержка», но не «Печатник». Знак `!` перед стоп-словом (`!Example Ltd`) делает запрет окончательным: белый список его не отменяет. Оба файла перечитываются при изменении.
 7. **Неделя** (`WEEKLY_REPORT`, по умолчанию воскресенье 10:00 по `REPORT_TZ`): сводка hh (просмотры, приглашения, отказы), потом сводка вакансий за неделю с кнопкой «🚫 Стоп-слова» (если задан `STOP_WORDS_URL`). Через 2 часа (`PROCESSED_PURGE_DELAY_MIN`) наши письма удаляются из «Обработано» и из «Удалённых».
 
 Дубли одного объявления ищутся по ID на сайте: `/vacancy/<id>` у hh.ru, параметр `itemId` у Авито. Фильтра по зарплате нет.

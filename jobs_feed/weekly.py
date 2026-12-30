@@ -172,22 +172,34 @@ def stop_word_counts(items: Sequence[tuple[str, str]], since: datetime, until: d
     return "\n".join(lines)
 
 
-def stop_words_page(counts: str | None, words: Sequence[str] | None) -> str:
+def _label(word: str) -> str:
+    """EN: "!Example" (stronger than the allow list) is shown on the page with a mark that means "always".
+    RU: "!Example" (сильнее белого списка) на странице выглядит как «Example (всегда)».
+    """
+    return f"{word[1:].strip()} (всегда)" if word.startswith("!") else word
+
+
+def stop_words_page(counts: str | None, words: Sequence[str] | None, allowed: Sequence[str] = ()) -> str:
     """EN: Text of stop-words.txt: last week's totals + the current list (professions, companies) in alphabetical order.
        words is as returned by load_stop_words (companies prefixed with "="); None means the filter is disabled.
+       allowed is the allow list; its section appears only if the list is not empty.
     RU: Текст stop-words.txt: итоги последней недели + действующий список (профессии, компании) по алфавиту.
        words - как из load_stop_words (компании с префиксом «=»); None - фильтр выключен.
+       allowed - белый список; раздел есть, только если список не пуст.
     """
     lines = ["jobs-feed · стоп-слова", "", counts or "Недельной сводки ещё не было.", ""]
     if words is None:
         lines.append("Фильтр стоп-слов выключен (STOP_WORDS_FILE пустой).")
         return "\n".join(lines) + "\n"
-    professions = sorted((word for word in words if not word.startswith("=")), key=_fold)
-    companies = sorted((word[1:] for word in words if word.startswith("=")), key=_fold)
+    professions = sorted((_label(word) for word in words if not word.startswith("=")), key=_fold)
+    companies = sorted((_label(word[1:]) for word in words if word.startswith("=")), key=_fold)
     lines.append(f"Профессии ({len(professions)}) — ищутся и внутри слова:")
     lines.extend(f"  {word}" for word in professions)
     lines += ["", f"Компании ({len(companies)}) — только с начала слова:"]
     lines.extend(f"  {word}" for word in companies)
+    if allowed:
+        lines += ["", f"Белый список ({len(allowed)}) — слово в названии, важнее стоп-слов:"]
+        lines.extend(f"  {word}" for word in sorted(allowed, key=_fold))
     return "\n".join(lines) + "\n"
 
 

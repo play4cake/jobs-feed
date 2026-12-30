@@ -12,7 +12,7 @@ import re
 from typing import Iterable, Literal
 from urllib.parse import parse_qs, parse_qsl, urlsplit, urlunsplit
 
-from .geo import city_from_avito_url, detect_city
+from .geo import city_from_avito_url, detect_city, normalize
 from .models import LinkKind, Source, Vacancy, extract_salary
 
 
@@ -258,6 +258,31 @@ def _location_from_avito(text: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+# EN: 1.6.0: the caption of the button under a card (hh.ru and the Avito selection), not a part of the title or company.
+# RU: 1.6.0: подпись кнопки под карточкой (hh.ru и подборка Авито), не часть названия или компании.
+_CARD_BUTTON = "Посмотреть вакансию"
+
+
+def _split_hh_place(text: str | None) -> tuple[str | None, str | None, str | None]:
+    """EN: "Company, City, m. Station, Station" -> (company, city, metro).
+       Only a known city (geo + EXTRA_CITIES) that is a whole part between commas counts, so a company
+       name with a comma is not cut; an unknown town stays in the company line.
+    RU: «Компания, Город, м. Станция, Станция» -> (компания, город, метро).
+       Город - только известный (geo + EXTRA_CITIES) и целым куском между запятыми, поэтому компания
+       с запятой в названии не режется; неизвестный посёлок остаётся в строке компании.
+    """
+    if not text:
+        return None, None, None
+    parts = [part.strip() for part in text.split(",")]
+    for index, part in enumerate(parts[1:], 1):
+        name = re.sub(r"\s*\([^)]*\)", "", part)
+        city = detect_city(name)
+        if city and len(normalize(name).split()) == len(normalize(city).split()):  # the whole part is a city · кусок целиком - город
+            metro = ", ".join(parts[index + 1 :]).removeprefix("м.").strip()
+            return ", ".join(parts[:index]), city, metro or None
+    return text, None, None
+
+
 def _parse_hh(
     tree: _EmailHTMLTree,
     email_date: datetime | None,
@@ -284,7 +309,9 @@ def _parse_hh(
         )
         card_text = card.text() if card else title
         salary = extract_salary(card_text)
-        company = _salary_tail(card_text, salary, title)
+        company, city, location = _split_hh_place(
+            _salary_tail(card_text.replace(_CARD_BUTTON, " "), salary, title)
+        )
         vacancies.append(
             Vacancy(
                 source="hh.ru",
@@ -292,8 +319,8 @@ def _parse_hh(
                 title=title,
                 company=company,
                 salary=salary,
-                city=_city_from_text(card_text, default_city),
-                location=None,
+                city=city or _city_from_text(card_text, default_city),
+                location=location,
                 url=_clean_url(href, keep_query=False),
                 link_kind="vacancy",
                 email_date=email_date,
@@ -450,6 +477,59 @@ def _parse_avito(
     return vacancies
 
 
+def _parse_avito_digest(
+    tree: _EmailHTMLTree,
+    email_date: datetime | None,
+    default_city: str | None,
+) -> list[Vacancy]:
+    """EN: 1.6.0: the e-mail "A selection of vacancies based on your searches": title, salary, schedule, address, button.
+       There are no item-body blocks; the listing number is in the link avito.ru/<number> inside two redirects.
+    RU: 1.6.0: письмо «Подборка вакансий на основе ваших поисков»: название, зарплата, график, адрес, кнопка.
+       Блоков item-body нет, номер объявления - в ссылке avito.ru/<номер> внутри двух редиректов.
+    """
+    vacancies: dict[str, Vacancy] = {}
+    for anchor in _walk(tree.root):
+        if anchor.tag != "a":
+            continue
+        title = " ".join(anchor.text().split())
+        if not title or title == _CARD_BUTTON:
+            continue
+        item_id = None
+        for url in _expanded_urls(anchor.attrs.get("href") or ""):
+            try:
+                parsed = urlsplit(url)
+                host = (parsed.hostname or "").lower()
+            except ValueError:
+                continue
+            match = re.fullmatch(r"/(\d{6,})/?", parsed.path)
+            if match and (host == "avito.ru" or host.endswith(".avito.ru")):
+                item_id = match.group(1)
+        # EN: The first link to a listing is its title, the next ones are the salary and the button.
+        # RU: Первая ссылка на объявление - название, следующие - зарплата и кнопка.
+        if not item_id or item_id in vacancies:
+            continue
+        card = _ancestor(anchor, lambda element: _CARD_BUTTON in element.text())
+        card_text = " ".join((card.text() if card else title).split())
+        address_match = re.search(r"Адрес:\s*(.+?)\s*(?:" + _CARD_BUTTON + r"|$)", card_text)
+        address = address_match.group(1) if address_match else None
+        vacancies[item_id] = Vacancy(
+            source="avito.ru",
+            source_id=item_id,
+            title=title,
+            company=None,
+            salary=extract_salary(card_text.replace(title, " ", 1)),
+            city=_city_from_text(card_text, default_city, where=address),
+            location=address,
+            # EN: Not the link from the e-mail: it contains the recipient's token.
+            # RU: Не ссылка из письма: в ней токен получателя.
+            url=f"https://www.avito.ru/{item_id}",
+            link_kind="vacancy",
+            email_date=email_date,
+            card_text=card_text.replace(_CARD_BUTTON, " ").strip(),
+        )
+    return list(vacancies.values())
+
+
 # EN: 2026-12-24: what an Avito listings e-mail is about. The "N new listings" subject also comes with
 #   real estate (on 12-24, 20 offices and retail spaces from a "🔎🏬 20 new listings" e-mail got into the DB as "vacancies"),
 #   and a vacancy may also arrive in a non-standard e-mail (e.g. a single "new vacancy found" - it should be
@@ -533,7 +613,10 @@ def parse_email(
         if source == "hh.ru":
             vacancies.extend(_parse_hh(tree, email_date, default_city))
         else:
-            vacancies.extend(_parse_avito(tree, email_date, default_city))
+            vacancies.extend(
+                _parse_avito(tree, email_date, default_city)
+                or _parse_avito_digest(tree, email_date, default_city)
+            )
 
     if source == "hh.ru" and not vacancies:
         for text in text_parts:

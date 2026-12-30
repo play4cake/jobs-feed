@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from email.message import EmailMessage
+from html import escape
 import unittest
+from urllib.parse import urlencode
 
 from jobs_feed import (
     EmailParseError,
@@ -133,6 +135,40 @@ class EmailParserTests(unittest.TestCase):
         [vacancy] = parse_email(raw, default_city="Казань")
 
         self.assertEqual(vacancy.title, "Кассир")
+
+    def test_hh_subscription_card_splits_company_city_and_metro(self) -> None:
+        # EN: company, city and metro in one line, the button below
+        # RU: компания, город и метро одной строкой, ниже кнопка
+        def card(number: int, place: str) -> str:
+            link = f"https://hh.ru/vacancy/{number}?from=mail"
+            return (f'<table class="fullwidth"><tr><td><a href="{link}">Библиотекарь</a></td></tr>'
+                    f"<tr><td><p>до <span>80 000</span> ₽ за месяц</p></td></tr><tr><td><p>{place}</p></td></tr>"
+                    f'<tr><td><a href="{link}">Посмотреть вакансию</a></td></tr></table>')
+        places = ("Пример, Казань, м. Кремлёвская, Горки", "Образец, Уфа", "Ромашка, компания", "Пример, Посёлок")
+        raw = make_email("hh.ru <noreply@hh.ru>", "".join(card(i, place) for i, place in enumerate(places, 101)))
+        got = [(v.company, v.city, v.location) for v in parse_email(raw, default_city="Казань")]
+        self.assertEqual(got, [("Пример", "Казань", "Кремлёвская, Горки"), ("Образец", "Уфа", None),
+                               ("Ромашка, компания", "Казань", None), ("Пример, Посёлок", "Казань", None)])
+
+    def test_avito_digest_layout(self) -> None:
+        # EN: the selection e-mail: a link with a token inside two redirects
+        # RU: письмо-подборка: ссылка с токеном внутри двух редиректов
+        def link(path: str) -> str:
+            click = "https://www.avito.ru/mailStat/click?" + urlencode({"redirect": f"https://avito.ru/{path}?utm_source=avito", "token": "SECRET"})
+            return escape("https://www.avito.ru/extended-profile/switch?" + urlencode({"id": "1", "then": click}))
+        def card(item: str, title: str, address: str) -> str:
+            return (f'<table><tr><td><p><a href="{link(item)}">{title}</a></p><p><a href="{link(item)}">63 500 руб.</a></p>'
+                    f"<p><span>График: </span>Сменный</p><p><span>Адрес: </span>{address}</p>"
+                    f'<table><tr><td><a href="{link(item)}">Посмотреть вакансию</a></td></tr></table></td></tr></table>')
+        html = (f'<a href="{link("rossiya/rabota")}">Авито</a>' + card("1234567890", "Оператор", "Казань, м. Горки, улица Мира, 1")
+                + card("1234567891", "Библиотекарь", "Уфа, улица Мира, 2") + f'<a href="{link("rossiya/rabota")}">Посмотреть все вакансии</a>')
+        first, second = parse_email(make_email("Авито <noreply@avito.ru>", html), default_city="Казань")
+        self.assertEqual((first.title, first.salary, first.city, first.location, first.source_id),
+                         ("Оператор", "63 500 руб.", "Казань", "Казань, м. Горки, улица Мира, 1", "1234567890"))
+        self.assertEqual(first.url, "https://www.avito.ru/1234567890")
+        self.assertNotIn("SECRET", repr(first))
+        self.assertNotIn("Библиотекарь", first.card_text or "")
+        self.assertEqual((second.title, second.city), ("Библиотекарь", "Уфа"))
 
     def test_avito_uses_item_id_from_link(self) -> None:
         raw = make_email(
