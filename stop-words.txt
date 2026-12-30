@@ -1,19 +1,30 @@
-# jobs-feed stop words. A vacancy from Avito or hh.ru that has one of these words in its title or in the
-# card text of the e-mail is not posted to the channel (in the database: skipped «стоп-слово: …»).
-# One word or phrase per line (or comma-separated), "#" starts a comment. Case and ё/е do not matter,
-# any ending matches, and a profession is also found inside a word («Мойщик» catches «Посудомойщик»).
-# The filter process re-reads the file by itself after a change.
-# This is a short example: put your own list here, or mount your file over /app/stop-words.txt
-# (or point STOP_WORDS_FILE to it). Keep both sections sorted alphabetically.
+# EN: jobs-feed stop words. A vacancy from Avito or hh.ru that has one of these words in its title or in the
+#   card text of the e-mail is not posted to the channel (in the database: skipped «стоп-слово: …»).
+#   One word or phrase per line (or comma-separated), "#" starts a comment. Case and ё/е do not matter,
+#   any ending matches, and a profession is also found inside a word («Мойщик» catches «Посудомойщик»).
+#   The filter process re-reads the file by itself after a change.
+#   This is a short example: put your own list here, or mount your file over /app/stop-words.txt
+#   (or point STOP_WORDS_FILE to it). Keep both sections sorted alphabetically.
+# RU: стоп-слова jobs-feed. Вакансия с Авито или hh.ru, у которой одно из этих слов есть в названии или в
+#   тексте карточки из письма, не уходит в канал (в базе: skipped «стоп-слово: …»).
+#   Одно слово или фраза в строке (или через запятую), "#" начинает комментарий. Регистр и ё/е не важны,
+#   окончание любое, а профессия ищется и внутри слова («Мойщик» ловит «Посудомойщик»).
+#   Процесс-фильтр сам перечитывает файл после изменения.
+#   Это короткий пример: впишите сюда свой список или подключите свой файл поверх /app/stop-words.txt
+#   (или укажите его в STOP_WORDS_FILE). Держите оба раздела по алфавиту.
 
-# Professions - also found inside a word.
+# EN: Professions - also found inside a word.
+# RU: Профессии - ищутся и внутри слова.
 Грузчик
 Кладовщик
 Ночной
 Разнорабочий
 Уборщик
 
-# Companies - only at the start of a word (otherwise a short name like «Лента» would catch «клиентов»).
+# EN: companies - only at the start of a word
+#   (otherwise a short name like «Лента» would catch «клиентов»).
+# RU: компании - только с начала слова
+#   (иначе короткое название вроде «Лента» ловило бы «клиентов»).
 [компании]
 Example Ltd
 Рога и копыта

@@ -1,3 +1,4 @@
-# Network of jobs-feed and its PostgreSQL for Podman (Quadlet, rootful).
+# EN: Network of jobs-feed and its PostgreSQL for Podman (Quadlet, rootful).
+# RU: Сеть jobs-feed и его PostgreSQL для Podman (Quadlet, от root).
 [Network]
 NetworkName=jobs-feed

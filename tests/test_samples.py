@@ -6,8 +6,10 @@ import unittest
 
 from jobs_feed import NoVacanciesFound, parse_email
 
-# Regression tests on real e-mails from samples/ (local only, not committed to Git:
-# they contain personal data). Without the samples/ folder the tests are skipped.
+# EN: Regression tests on real e-mails from samples/ (local only, not committed to Git:
+#   they contain personal data). Without the samples/ folder the tests are skipped.
+# RU: Регрессия на реальных письмах из samples/ (локально, в Git не попадают:
+#   там личные данные). Без папки samples/ тесты пропускаются.
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 SAMPLE_FILES = sorted(SAMPLES.glob("*.eml")) if SAMPLES.is_dir() else []
 
@@ -20,12 +22,14 @@ class SampleEmailTests(unittest.TestCase):
             try:
                 parsed[path.name] = parse_email(path.read_bytes(), default_city="Казань")
             except NoVacanciesFound:
-                # Service e-mails (profile logins, greetings) have no cards.
+                # EN: Service e-mails (profile logins, greetings) have no cards.
+                # RU: Служебные письма (вход в профиль, поздравления) - без карточек.
                 parsed[path.name] = []
         return parsed
 
     def test_all_samples_pass_sender_verification(self) -> None:
-        # Any UnverifiedSenderError here fails the test with an error.
+        # EN: Any UnverifiedSenderError here fails the test with an error.
+        # RU: Любая UnverifiedSenderError здесь упадёт как ошибка теста.
         self.assertTrue(self.parse_all())
 
     def test_salary_never_leaks_into_company(self) -> None:

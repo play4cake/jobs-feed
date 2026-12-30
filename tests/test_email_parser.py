@@ -16,7 +16,8 @@ from jobs_feed.models import extract_salary
 
 
 def auth_results(domain: str, *, server: str = "mail-nwsmtp-mxfront-production-main-1", dkim: str = "pass") -> str:
-    # This is what the header added by Yandex's inbound MX looks like (see samples/).
+    # EN: This is what the header added by Yandex's inbound MX looks like (see samples/).
+    # RU: Так выглядит заголовок, который дописывает входящий MX Яндекса (см. samples/).
     return f"{server}; spf=pass smtp.mail=no-reply@{domain}; dkim={dkim} header.i=@{domain}"
 
 
@@ -26,7 +27,8 @@ def _sender_domain(sender: str) -> str:
 
 def make_message(sender: str, *, auth: list[str] | None = None) -> EmailMessage:
     message = EmailMessage()
-    # The top Authentication-Results comes first, as in real e-mails.
+    # EN: The top Authentication-Results comes first, as in real e-mails.
+    # RU: Верхний Authentication-Results идёт первым, как в реальных письмах.
     for header in auth if auth is not None else [auth_results(_sender_domain(sender))]:
         message["Authentication-Results"] = header
     message["From"] = sender
@@ -99,7 +101,8 @@ class EmailParserTests(unittest.TestCase):
         self.assertEqual(vacancy.email_date, datetime.fromisoformat("2026-12-08T10:00:00+00:00"))
 
     def test_hh_salary_range_does_not_leak_into_company(self) -> None:
-        # Format from real hh.ru e-mails (samples/hh-2.eml): "from X to Y ₽ per month" (in Russian).
+        # EN: Format from real hh.ru e-mails (samples/hh-2.eml): "from X to Y ₽ per month" (in Russian).
+        # RU: Формат из реальных писем hh.ru (samples/hh-2.eml): «от X до Y ₽ за месяц».
         raw = make_email(
             "notifications@hh.ru",
             """
@@ -271,7 +274,8 @@ class EmailParserTests(unittest.TestCase):
 
 class SenderVerificationTests(unittest.TestCase):
     def test_old_yandex_inbound_name_is_trusted(self) -> None:
-        # 2021-2023 e-mails: Yandex's inbound server was named <node>.qloud-c.yandex.net.
+        # EN: 2021-2023 e-mails: Yandex's inbound server was named <node>.qloud-c.yandex.net.
+        # RU: Письма 2021-2023: входящий сервер Яндекса назывался <узел>.qloud-c.yandex.net.
         raw = make_email(
             "notifications@hh.ru",
             '<a href="https://hh.ru/vacancy/77">Кассир</a>',
@@ -313,7 +317,8 @@ class SenderVerificationTests(unittest.TestCase):
         self.assert_unverified([auth_results("hh.ru", server="mx.attacker.example")])
 
     def test_ignores_forged_header_below_real_one(self) -> None:
-        # The top (genuine, from Yandex) header says fail; a forged pass below does not help.
+        # EN: The top (genuine, from Yandex) header says fail; a forged pass below does not help.
+        # RU: Верхний (настоящий, от Яндекса) говорит fail; поддельный pass ниже не спасает.
         self.assert_unverified(
             [
                 auth_results("hh.ru", dkim="fail"),

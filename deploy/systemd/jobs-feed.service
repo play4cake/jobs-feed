@@ -1,11 +1,19 @@
-# jobs-feed without containers: a Python venv and a systemd unit (Python 3.11 or newer). Install:
-#   install -d /opt/jobs-feed && cp -r jobs_feed stop-words.txt requirements.txt /opt/jobs-feed/
-#   python3 -m venv /opt/jobs-feed/venv && /opt/jobs-feed/venv/bin/pip install -r /opt/jobs-feed/requirements.txt
-#   install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env   (DATABASE_URL -> your PostgreSQL)
-#   install -m 644 deploy/systemd/jobs-feed.service /etc/systemd/system/ && systemctl daemon-reload
-#   systemd-run --pty --wait --collect -p DynamicUser=yes -p EnvironmentFile=/etc/jobs-feed.env \
-#     -p WorkingDirectory=/opt/jobs-feed /opt/jobs-feed/venv/bin/python -m jobs_feed dry-run
-#   systemctl enable --now jobs-feed
+# EN: jobs-feed without containers: a Python venv and a systemd unit (Python 3.11 or newer). Install:
+#     install -d /opt/jobs-feed && cp -r jobs_feed stop-words.txt requirements.txt /opt/jobs-feed/
+#     python3 -m venv /opt/jobs-feed/venv && /opt/jobs-feed/venv/bin/pip install -r /opt/jobs-feed/requirements.txt
+#     install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env   (DATABASE_URL -> your PostgreSQL)
+#     install -m 644 deploy/systemd/jobs-feed.service /etc/systemd/system/ && systemctl daemon-reload
+#     systemd-run --pty --wait --collect -p DynamicUser=yes -p EnvironmentFile=/etc/jobs-feed.env \
+#       -p WorkingDirectory=/opt/jobs-feed /opt/jobs-feed/venv/bin/python -m jobs_feed dry-run
+#     systemctl enable --now jobs-feed
+# RU: jobs-feed без контейнеров: Python venv и юнит systemd (Python 3.11 или новее). Установка:
+#     install -d /opt/jobs-feed && cp -r jobs_feed stop-words.txt requirements.txt /opt/jobs-feed/
+#     python3 -m venv /opt/jobs-feed/venv && /opt/jobs-feed/venv/bin/pip install -r /opt/jobs-feed/requirements.txt
+#     install -m 600 .env.example /etc/jobs-feed.env && nano /etc/jobs-feed.env   (DATABASE_URL -> ваш PostgreSQL)
+#     install -m 644 deploy/systemd/jobs-feed.service /etc/systemd/system/ && systemctl daemon-reload
+#     systemd-run --pty --wait --collect -p DynamicUser=yes -p EnvironmentFile=/etc/jobs-feed.env \
+#       -p WorkingDirectory=/opt/jobs-feed /opt/jobs-feed/venv/bin/python -m jobs_feed dry-run
+#     systemctl enable --now jobs-feed
 [Unit]
 Description=jobs-feed: hh.ru and Avito vacancies from email to Telegram
 Wants=network-online.target
@@ -13,7 +21,8 @@ After=network-online.target postgresql.service
 
 [Service]
 Type=simple
-# defaults for this layout; the settings file overrides them
+# EN: defaults for this layout; the settings file overrides them
+# RU: значения по умолчанию для этой раскладки; файл настроек их перекрывает
 Environment=STOP_WORDS_FILE=/opt/jobs-feed/stop-words.txt STATUS_ADDR=127.0.0.1:8080
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=/etc/jobs-feed.env
@@ -23,7 +32,8 @@ Restart=always
 RestartSec=10
 TimeoutStopSec=20
 
-# no user to create, no rights, nothing to write: everything is in PostgreSQL
+# EN: no user to create, no rights, nothing to write: everything is in PostgreSQL
+# RU: пользователя создавать не надо, прав нет, писать нечего: всё лежит в PostgreSQL
 DynamicUser=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=

@@ -1,11 +1,19 @@
-"""Weekly reports and cleanup of the "Processed" folder (2026-12-24).
+"""EN: Weekly reports and cleanup of the "Processed" folder (2026-12-24).
 
-Sunday 10:00 local time (WEEKLY_REPORT; previously 20:00): first a summary of hh notifications (resume views,
-invitations, rejections, chat), then a summary of the week's vacancies (Avito + hh.ru): total count,
-per source, per title ("Librarian — 4: addresses…"), followed by a "🚫 Stop words" button linking to a
-text file (how many vacancies each word filtered out + the full list).
-The same vacancy from different e-mails is counted once. PROCESSED_PURGE_DELAY_MIN (120 min, i.e. at 12:00) after the
-report, e-mails in the "Processed" folder are deleted and a cleanup alert is sent.
+   Sunday 10:00 local time (WEEKLY_REPORT; previously 20:00): first a summary of hh notifications (resume views,
+   invitations, rejections, chat), then a summary of the week's vacancies (Avito + hh.ru): total count,
+   per source, per title ("Librarian — 4: addresses…"), followed by a "🚫 Stop words" button linking to a
+   text file (how many vacancies each word filtered out + the full list).
+   The same vacancy from different e-mails is counted once. PROCESSED_PURGE_DELAY_MIN (120 min, i.e. at 12:00) after the
+   report, e-mails in the "Processed" folder are deleted and a cleanup alert is sent.
+RU: Недельные сводки и чистка папки «Обработано» (2026-12-24).
+
+   Воскресенье 10:00 по местному времени (WEEKLY_REPORT; было 20:00): сначала сводка по уведомлениям hh (просмотры
+   резюме, приглашения, отказы, чат), потом сводка по вакансиям за неделю (Авито + hh.ru): сколько всего,
+   по источникам, по названиям («Библиотекарь — 4: адреса…»), под ней кнопка «🚫 Стоп-слова» со ссылкой на
+   текстовый файл (сколько вакансий отсеяло каждое слово + весь список).
+   Одна и та же вакансия из разных писем считается один раз. Через PROCESSED_PURGE_DELAY_MIN (120 мин, то есть в 12:00)
+   после сводки письма из папки «Обработано» удаляются и приходит алерт о чистке.
 """
 
 from __future__ import annotations
@@ -20,14 +28,18 @@ from .filter_service import NOTE_STOP_WORD
 from .postgres_store import ReportVacancy
 
 SOURCE_NAMES = {"hh.ru": "hh.ru", "avito.ru": "Авито"}
-MESSAGE_LIMIT = 3800  # Telegram allows 4096 characters per message; leave room for markup
+# EN: Telegram allows 4096 characters per message; leave room for markup
+# RU: У Telegram 4096 символов на сообщение, оставляем запас на разметку
+MESSAGE_LIMIT = 3800
 PLACES_SHOWN = 3
 COMPANIES_SHOWN = 10
 INVITES_SHOWN = 10
 
 
 def last_slot(now: datetime, weekly: tuple[int, int, int]) -> datetime:
-    """Latest scheduled moment (weekday, hour, minute) not later than now (now must be timezone-aware)."""
+    """EN: Latest scheduled moment (weekday, hour, minute) not later than now (now must be timezone-aware).
+    RU: Последний момент расписания (день недели, час, минута) не позже now (now - с часовым поясом).
+    """
     weekday, hour, minute = weekly
     slot = now.replace(hour=hour, minute=minute, second=0, microsecond=0) - timedelta(days=(now.weekday() - weekday) % 7)
     if slot > now:
@@ -40,7 +52,9 @@ def period_text(since: datetime, until: datetime) -> str:
 
 
 def _summary_key(vacancy: ReportVacancy) -> tuple[str, ...]:
-    """One vacancy from different e-mails gets one key: the site ID if present, otherwise the card fields."""
+    """EN: One vacancy from different e-mails gets one key: the site ID if present, otherwise the card fields.
+    RU: Одна вакансия из разных писем - один ключ. Есть ID на сайте - по нему, иначе по полям карточки.
+    """
     if vacancy.source_id:
         return (vacancy.source, vacancy.source_id)
     return (
@@ -58,7 +72,9 @@ def _sources_text(sources: Counter[str]) -> str:
 
 
 def stop_word_items(rows: Sequence[ReportVacancy]) -> list[tuple[str, str]]:
-    """2026-12-24: the week's vacancies dropped by stop words as (stop word, source); one vacancy from different e-mails counts once."""
+    """EN: 2026-12-24: the week's vacancies dropped by stop words as (stop word, source); one vacancy from different e-mails counts once.
+    RU: 2026-12-24: отсеянные стоп-словами вакансии недели: (стоп-слово, источник), одна вакансия из разных писем - один раз.
+    """
     filtered: dict[tuple[str, ...], tuple[str, str]] = {}
     for vacancy in rows:
         if (vacancy.alert_note or "").startswith(NOTE_STOP_WORD):
@@ -68,8 +84,11 @@ def stop_word_items(rows: Sequence[ReportVacancy]) -> list[tuple[str, str]]:
 
 
 def vacancy_report(rows: Sequence[ReportVacancy], since: datetime, until: datetime) -> list[str]:
-    """Vacancy report: totals + lines "Title — N (source): places", sorted by N descending.
-    A long report is split into several messages."""
+    """EN: Vacancy report: totals + lines "Title — N (source): places", sorted by N descending.
+       A long report is split into several messages.
+    RU: Сводка по вакансиям: итоги + строки «Название — N (источник): места», по убыванию N.
+       Длинная сводка делится на несколько сообщений.
+    """
     seen: set[tuple[str, ...]] = set()
     filtered: set[tuple[str, ...]] = set()
     by_source: Counter[str] = Counter()
@@ -135,8 +154,11 @@ def _fold(word: str) -> str:
 
 
 def stop_word_counts(items: Sequence[tuple[str, str]], since: datetime, until: datetime) -> str:
-    """2026-12-24: "how many vacancies each word filtered out this week" block, plain text for stop-words.txt
-    behind the stop-words button under the vacancy report (no separate alert). Words sorted alphabetically (ё = е)."""
+    """EN: 2026-12-24: "how many vacancies each word filtered out this week" block, plain text for stop-words.txt
+       behind the stop-words button under the vacancy report (no separate alert). Words sorted alphabetically (ё = е).
+    RU: 2026-12-24: блок «сколько вакансий отсеяло каждое слово за неделю», обычный текст для stop-words.txt
+       по кнопке стоп-слов под сводкой вакансий (отдельного алерта нет). Слова по алфавиту (ё = е).
+    """
     words: dict[str, Counter[str]] = {}
     by_source: Counter[str] = Counter()
     for word, source in items:
@@ -151,8 +173,11 @@ def stop_word_counts(items: Sequence[tuple[str, str]], since: datetime, until: d
 
 
 def stop_words_page(counts: str | None, words: Sequence[str] | None) -> str:
-    """Text of stop-words.txt: last week's totals + the current list (professions, companies) in alphabetical order.
-    words is as returned by load_stop_words (companies prefixed with "="); None means the filter is disabled."""
+    """EN: Text of stop-words.txt: last week's totals + the current list (professions, companies) in alphabetical order.
+       words is as returned by load_stop_words (companies prefixed with "="); None means the filter is disabled.
+    RU: Текст stop-words.txt: итоги последней недели + действующий список (профессии, компании) по алфавиту.
+       words - как из load_stop_words (компании с префиксом «=»); None - фильтр выключен.
+    """
     lines = ["jobs-feed · стоп-слова", "", counts or "Недельной сводки ещё не было.", ""]
     if words is None:
         lines.append("Фильтр стоп-слов выключен (STOP_WORDS_FILE пустой).")
@@ -167,8 +192,11 @@ def stop_words_page(counts: str | None, words: Sequence[str] | None) -> str:
 
 
 def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime, until: datetime) -> str:
-    """Weekly summary of hh notifications: resume views (digests and instant ones, companies),
-    invitations (vacancy — company), rejections and messages as counts."""
+    """EN: Weekly summary of hh notifications: resume views (digests and instant ones, companies),
+       invitations (vacancy — company), rejections and messages as counts.
+    RU: Сводка уведомлений hh за неделю: просмотры резюме (сводки и моментальные, компании),
+       приглашения (вакансия — компания), отказы и сообщения - числом.
+    """
     seen: set[str] = set()
     daily = instant = views_total = 0
     views_known = False
@@ -206,7 +234,8 @@ def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime
         elif kind == "avito_chat":
             avito_chats += 1
 
-    # 2026-12-24: Avito messages get their own line; without them the title stays the same
+    # EN: 2026-12-24: Avito messages get their own line; without them the title stays the same
+    # RU: 2026-12-24: сообщения Авито - отдельной строкой; без них заголовок прежний
     title = "hh.ru и Авито" if avito_chats else "hh.ru"
     lines = [f"📊 <b>{title} за неделю</b> · {period_text(since, until)}"]
     if daily:
@@ -241,7 +270,9 @@ def notice_report(rows: Sequence[tuple[str | None, str | None]], since: datetime
 
 
 def purge_message(folder: str, deleted: int, by_source: dict[str, int], kept: int, trash: int) -> str:
-    """Alert about the "Processed" folder cleanup after the weekly report."""
+    """EN: Alert about the "Processed" folder cleanup after the weekly report.
+    RU: Алерт о чистке папки «Обработано» после недельной сводки.
+    """
     lines = [f"🧹 <b>Чистка «{escape(folder)}»</b> · удалено писем: {deleted}"]
     details = []
     parts = " · ".join(f"{SOURCE_NAMES.get(name, name)} {count}" for name, count in sorted(by_source.items()) if count)

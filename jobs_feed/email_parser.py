@@ -17,26 +17,39 @@ from .models import LinkKind, Source, Vacancy, extract_salary
 
 
 class EmailParseError(ValueError):
-    """Raised when an email cannot be parsed as a supported alert."""
+    """EN: Raised when an email cannot be parsed as a supported alert.
+    RU: Письмо не удалось разобрать как поддерживаемую рассылку.
+    """
 
 
 class UnsupportedSenderError(EmailParseError):
-    """Raised when the sender is not one of the supported job sites."""
+    """EN: Raised when the sender is not one of the supported job sites.
+    RU: Отправитель не относится к поддерживаемым сайтам вакансий.
+    """
 
 
 class NoVacanciesFound(EmailParseError):
-    """Raised when a supported alert contains no recognizable vacancy cards."""
+    """EN: Raised when a supported alert contains no recognizable vacancy cards.
+    RU: В поддерживаемой рассылке нет ни одной узнаваемой карточки вакансии.
+    """
 
 
 class UnverifiedSenderError(EmailParseError):
-    """Raised when From claims hh.ru/Avito but the receiving server did not confirm DKIM."""
+    """EN: Raised when From claims hh.ru/Avito but the receiving server did not confirm DKIM.
+    RU: В From указан hh.ru/Avito, но принимающий сервер не подтвердил DKIM.
+    """
 
 
-# 2026-12-09: sender verification. The From field is easy to forge, so we trust only
-# the TOP Authentication-Results header: it is added by Yandex's inbound MX
-# (authserv-id "mail-nwsmtp-mxfront-..."). A forged header written by the sender
-# always ends up below it. All hh.ru/Avito samples have dkim=pass header.i=@<domain>.
-# 2026-12-09: in 2021-2023 mail the inbound server had a different name - <node>.qloud-c.yandex.net.
+# EN: 2026-12-09: sender verification. The From field is easy to forge, so we trust only
+#   the TOP Authentication-Results header: it is added by Yandex's inbound MX
+#   (authserv-id "mail-nwsmtp-mxfront-..."). A forged header written by the sender
+#   always ends up below it. All hh.ru/Avito samples have dkim=pass header.i=@<domain>.
+#   2026-12-09: in 2021-2023 mail the inbound server had a different name - <node>.qloud-c.yandex.net.
+# RU: 2026-12-09: проверка отправителя. Поле From подделывается легко, поэтому доверяем
+#   только ВЕРХНЕМУ заголовку Authentication-Results: его дописывает входящий MX Яндекса
+#   (authserv-id «mail-nwsmtp-mxfront-...»). Поддельный заголовок, вписанный самим
+#   отправителем, всегда оказывается ниже. Во всех образцах hh.ru/Avito: dkim=pass header.i=@<домен>.
+#   2026-12-09: в письмах 2021-2023 входящий сервер назывался иначе - <узел>.qloud-c.yandex.net.
 DEFAULT_TRUSTED_AUTHSERV = re.compile(
     r"^(?:mail-nwsmtp-mxfront-[\w.-]+|[a-z0-9-]+\.qloud-c\.yandex\.net)$", re.IGNORECASE
 )
@@ -217,10 +230,14 @@ def _salary_tail(text: str, salary: str | None, title: str) -> str | None:
 
 
 def _city_from_text(text: str, default_city: str | None, *, where: str | None = None) -> str | None:
-    # 2026-12-24 (1.2.0): first the city from the card's location/address line (geo tables),
-    # otherwise DEFAULT_CITY (the city of the saved searches). Previously DEFAULT_CITY was always returned,
-    # so the "priority city, otherwise the nearest city" choice could not work.
-    # Without DEFAULT_CITY: a known city mentioned anywhere in the card text, or None.
+    # EN: 2026-12-24 (1.2.0): first the city from the card's location/address line (geo tables),
+    #   otherwise DEFAULT_CITY (the city of the saved searches). Previously DEFAULT_CITY was always returned,
+    #   so the "priority city, otherwise the nearest city" choice could not work.
+    #   Without DEFAULT_CITY: a known city mentioned anywhere in the card text, or None.
+    # RU: 2026-12-24 (1.2.0): сначала город из строки местоположения/адреса карточки (таблицы geo),
+    #   иначе DEFAULT_CITY (город сохранённых поисков). Раньше всегда возвращался DEFAULT_CITY,
+    #   и выбор «приоритетный город, иначе ближайший» не мог работать.
+    #   Без DEFAULT_CITY: известный город, упомянутый где угодно в тексте карточки, или None.
     detected = detect_city(where) if where else None
     if detected:
         return detected
@@ -230,7 +247,9 @@ def _city_from_text(text: str, default_city: str | None, *, where: str | None = 
 
 
 def _avito_place(card_text: str, title: str) -> str:
-    """Avito card text without the title: it holds the salary, date and location (a metro station or a town)."""
+    """EN: Avito card text without the title: it holds the salary, date and location (a metro station or a town).
+    RU: Текст карточки Avito без названия: там зарплата, дата и местоположение (станция метро или город).
+    """
     return card_text.replace(title, " ", 1)
 
 
@@ -278,8 +297,10 @@ def _parse_hh(
                 url=_clean_url(href, keep_query=False),
                 link_kind="vacancy",
                 email_date=email_date,
-                # 2026-12-24: for stop words (title, salary, company). A plain-text hh invitation has no
-                # card_text: it would be the whole e-mail, and "a manager will contact you" would filter the invitation out.
+                # EN: 2026-12-24: for stop words (title, salary, company). A plain-text hh invitation has no
+                #   card_text: it would be the whole e-mail, and "a manager will contact you" would filter the invitation out.
+                # RU: 2026-12-24: для стоп-слов (название, зарплата, компания). У текстового приглашения hh
+                #   card_text нет: там всё письмо, и «менеджер свяжется с вами» отсеяло бы приглашение.
                 card_text=card_text,
             )
         )
@@ -354,9 +375,12 @@ def _parse_hh_plain_text(
 
 
 def _avito_item_id(href: str) -> str | None:
-    # 2026-12-09: an Avito card links to a generic saved-search redirect,
-    # but the itemId parameter holds the listing ID. A direct listing link
-    # (…/vakansii/<title>_<id>) is supported as well.
+    # EN: 2026-12-09: an Avito card links to a generic saved-search redirect,
+    #   but the itemId parameter holds the listing ID. A direct listing link
+    #   (…/vakansii/<title>_<id>) is supported as well.
+    # RU: 2026-12-09: у карточки Avito ссылка ведёт на общий редирект автопоиска,
+    #   но в параметре itemId лежит ID объявления. Прямая ссылка на объявление
+    #   (…/vakansii/<название>_<id>) тоже поддерживается.
     parsed = urlsplit(href)
     for value in parse_qs(parsed.query).get("itemId", []):
         if value.isdigit():
@@ -415,7 +439,8 @@ def _parse_avito(
                 city=city_from_avito_url(href)
                 or _city_from_text(card_text, default_city, where=_avito_place(card_text, title)),
                 location=_location_from_avito(card_text),
-                # Keep the link as in the e-mail: that is the one Avito opens on the listing.
+                # EN: Keep the link as in the e-mail: that is the one Avito opens on the listing.
+                # RU: Ссылку оставляем как в письме: именно её Avito открывает на объявление.
                 url=_clean_url(href, keep_query=True),
                 link_kind=link_kind,
                 email_date=email_date,
@@ -425,17 +450,25 @@ def _parse_avito(
     return vacancies
 
 
-# 2026-12-24: what an Avito listings e-mail is about. The "N new listings" subject also comes with
-# real estate (on 12-24, 20 offices and retail spaces from a "🔎🏬 20 new listings" e-mail got into the DB as "vacancies"),
-# and a vacancy may also arrive in a non-standard e-mail (e.g. a single "new vacancy found" - it should be
-# sent too). Vacancy signs: the word "vacancy" in the subject, the saved-search caption '"Query" → Vacancies', a link
-# (including one inside a redirect) with a vakansii path segment. Signs of something else: a caption "→ <another category>",
-# a link to a category /all/<category>.
+# EN: 2026-12-24: what an Avito listings e-mail is about. The "N new listings" subject also comes with
+#   real estate (on 12-24, 20 offices and retail spaces from a "🔎🏬 20 new listings" e-mail got into the DB as "vacancies"),
+#   and a vacancy may also arrive in a non-standard e-mail (e.g. a single "new vacancy found" - it should be
+#   sent too). Vacancy signs: the word "vacancy" in the subject, the saved-search caption '"Query" → Vacancies', a link
+#   (including one inside a redirect) with a vakansii path segment. Signs of something else: a caption "→ <another category>",
+#   a link to a category /all/<category>.
+# RU: 2026-12-24: о чём письмо Авито с объявлениями. Тема «N новых объявлений» приходит и с недвижимостью
+#   (12-24 в базу как «вакансии» попали 20 офисов и торговых площадей из «🔎🏬 20 новых объявлений»),
+#   а вакансия бывает и в нестандартном письме (например, одно «найдена новая вакансия», её тоже
+#   нужно прислать). Признаки вакансий: «ваканси» в теме, подпись автопоиска «"Запрос" → Вакансии», ссылка
+#   (в т.ч. внутри редиректа) с сегментом пути vakansii. Признаки другого: подпись «→ <другой раздел>»,
+#   ссылка на раздел /all/<раздел>.
 _AVITO_ALL_CATEGORY = re.compile(r"^/all/([a-z_]+)/?$")
 
 
 def _expanded_urls(href: str, depth: int = 0) -> list[str]:
-    """The link and all links nested in its query parameters (mailStat/extended-profile redirects)."""
+    """EN: The link and all links nested in its query parameters (mailStat/extended-profile redirects).
+    RU: Ссылка и все ссылки, вложенные в её параметры (редиректы mailStat/extended-profile).
+    """
     urls = [href]
     if depth < 3:
         try:
@@ -449,7 +482,9 @@ def _expanded_urls(href: str, depth: int = 0) -> list[str]:
 
 
 def avito_listing_kind(raw_message: bytes) -> Literal["jobs", "other"] | None:
-    """'jobs' - an Avito e-mail about vacancies, 'other' - about another category, None - no signs either way."""
+    """EN: 'jobs' - an Avito e-mail about vacancies, 'other' - about another category, None - no signs either way.
+    RU: «jobs» - письмо Авито про вакансии, «other» - про другой раздел, None - признаков нет.
+    """
     message = BytesParser(policy=policy.default).parsebytes(raw_message)
     if re.search(r"ваканси", str(message.get("Subject") or ""), re.IGNORECASE):
         return "jobs"
@@ -509,9 +544,12 @@ def parse_email(
     if not html_parts and not vacancies:
         raise EmailParseError(f"{source} alert has no recognizable HTML or text vacancy")
 
-    # 2026-12-09: cards without an ID get an "email#position" reference so that vacancies
-    # with identical fields but different identities are not merged. The hash is taken from the
-    # message bytes, so reprocessing the same e-mail yields the same keys.
+    # EN: 2026-12-09: cards without an ID get an "email#position" reference so that vacancies
+    #   with identical fields but different identities are not merged. The hash is taken from the
+    #   message bytes, so reprocessing the same e-mail yields the same keys.
+    # RU: 2026-12-09: карточкам без ID даём ссылку «письмо#позиция», чтобы одинаковые
+    #   по полям, но разные вакансии не склеивались. Хеш берём от байтов письма:
+    #   повторная обработка того же письма даёт те же ключи.
     email_ref = sha256(raw_message).hexdigest()
     vacancies = [
         vacancy
@@ -520,8 +558,10 @@ def parse_email(
         for position, vacancy in enumerate(vacancies)
     ]
 
-    # Duplicates within one e-mail only happen by ID (several links to the same vacancy).
-    # Keep the FIRST one: usually the title link rather than the "Apply" button.
+    # EN: Duplicates within one e-mail only happen by ID (several links to the same vacancy).
+    #   Keep the FIRST one: usually the title link rather than the "Apply" button.
+    # RU: Дубли внутри письма бывают только по ID (несколько ссылок на одну вакансию).
+    #   Оставляем ПЕРВУЮ: обычно это ссылка-заголовок, а не кнопка «Откликнуться».
     unique: dict[str, Vacancy] = {}
     for vacancy in vacancies:
         unique.setdefault(vacancy.dedupe_key, vacancy)
